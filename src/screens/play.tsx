@@ -47,6 +47,7 @@ export function PlayScreen({ campaign }: PlayScreenProps = {}) {
   const [betUnits, setBetUnits] = useState(1)
   const [peek, setPeek] = useState<PeekInfo | null>(null)
   const [countCheck, setCountCheck] = useState<{ correctRC: number } | null>(null)
+  const [checkDue, setCheckDue] = useState(false)
   const [justShuffled, setJustShuffled] = useState(false)
   const [pendingDecks, setPendingDecks] = useState<DeckCount | null>(null)
   const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -94,8 +95,10 @@ export function PlayScreen({ campaign }: PlayScreenProps = {}) {
       s.play.bankrollDelta += round
     })
     emit({ type: 'handSettled', outcomes: (next.results ?? []).map((r) => r.outcome), decks })
+    // Don't pop the check here — the hole card and dealer hits were just revealed and the
+    // player needs time to fold them into their count. It opens on "Next hand" instead.
     if (next.roundsPlayed > 0 && next.roundsPlayed % 3 === 0) {
-      setCountCheck({ correctRC: runningCount(visibleCards(next)) })
+      setCheckDue(true)
     }
   }
 
@@ -131,13 +134,23 @@ export function PlayScreen({ campaign }: PlayScreenProps = {}) {
     if (next.phase === 'settled') onSettle(next)
   }
 
-  function handleNext() {
+  function advanceRound() {
     const wasShuffle = game.needsShuffle
     setGame(nextRound(game))
     if (wasShuffle) {
       setJustShuffled(true)
       emit({ type: 'shoeShuffled' })
     }
+  }
+
+  function handleNext() {
+    if (checkDue) {
+      // The settled table is still on screen behind the dialog; answering advances.
+      setCheckDue(false)
+      setCountCheck({ correctRC: runningCount(visibleCards(game)) })
+      return
+    }
+    advanceRound()
   }
 
   function handlePeek() {
@@ -243,7 +256,10 @@ export function PlayScreen({ campaign }: PlayScreenProps = {}) {
         open={countCheck !== null}
         correctRC={countCheck?.correctRC ?? 0}
         onResult={onCountResult}
-        onClose={() => setCountCheck(null)}
+        onClose={() => {
+          setCountCheck(null)
+          advanceRound()
+        }}
       />
 
       <DeckChangeConfirm
