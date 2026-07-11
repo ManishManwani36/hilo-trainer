@@ -83,7 +83,7 @@ export function TutorialFlow({
     >
       <DialogPrimitive.Portal>
         <DialogPrimitive.Content
-          className="fixed inset-0 z-50 flex flex-col pt-[env(safe-area-inset-top)] outline-none"
+          className="fixed inset-0 z-50 flex flex-col pt-[var(--safe-area-top)] outline-none"
           style={feltBackground}
         >
           <VisuallyHidden.Root asChild>
@@ -135,7 +135,7 @@ export function TutorialFlow({
               </div>
             </main>
 
-            <footer className="flex shrink-0 items-center gap-2.5 border-t border-border/60 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <footer className="flex shrink-0 items-center gap-2.5 border-t border-border/60 py-4 pb-[max(1rem,var(--safe-area-bottom))]">
               {step > 0 && (
                 <Button variant="ghost" size="lg" className="px-5 text-muted-foreground" onClick={back}>
                   Back
