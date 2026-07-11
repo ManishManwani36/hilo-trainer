@@ -60,6 +60,14 @@
 
 /* Midnight card room — dark only. :root and .dark carry the same palette so
    nothing depends on the theme class being present. */
+/* Global safe zone: every fixed/top-level surface pads with these, never with a
+   raw env() — installed iOS PWAs (black-translucent + viewport-fit=cover) draw
+   under the status bar and home indicator otherwise. */
+:root {
+    --safe-area-top: env(safe-area-inset-top, 0px);
+    --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+}
+
 :root,
 .dark {
     --background: hsl(160 18% 5%);
