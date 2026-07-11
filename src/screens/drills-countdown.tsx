@@ -5,7 +5,7 @@ import { hiloValue } from '@/lib/hilo'
 import { emit } from '@/lib/events'
 import { PlayingCard } from '@/components/PlayingCard'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { SignedInput } from '@/components/SignedInput'
 import { Progress } from '@/components/ui/progress'
 import { updateStats } from '@/lib/stats'
 import { cn } from '@/lib/utils'
@@ -180,19 +180,12 @@ export function DrillCountdown({ forcedSpeed }: { forcedSpeed?: Mode } = {}) {
             >
               Your running count
             </label>
-            <Input
+            <SignedInput
               id="countdown-rc-input"
               autoFocus
               value={input}
-              onChange={(e) => {
-                const v = e.target.value
-                if (/^-?\d*$/.test(v)) setInput(v)
-              }}
-              onKeyDown={(e) => e.key === 'Enter' && submit()}
-              inputMode="numeric"
-              autoComplete="off"
-              placeholder="0"
-              className="stat-num h-14 text-center text-3xl font-semibold"
+              onChange={setInput}
+              onEnter={submit}
             />
             <Button className="mt-3 w-full" size="lg" onClick={submit}>
               Reveal

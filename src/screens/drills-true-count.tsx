@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { Divide } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { SignedInput } from '@/components/SignedInput'
 import { emit } from '@/lib/events'
 import { updateStats, pct } from '@/lib/stats'
 import { cn } from '@/lib/utils'
@@ -76,27 +76,13 @@ export function DrillTrueCount() {
         >
           True count
         </label>
-        <Input
+        <SignedInput
           id="true-count-input"
           ref={inputRef}
           value={input}
-          onChange={(e) => {
-            const v = e.target.value
-            if (/^-?\d*$/.test(v)) setInput(v)
-          }}
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter') return
-            if (feedback) next()
-            else check()
-          }}
-          inputMode="numeric"
-          autoComplete="off"
-          placeholder="0"
+          onChange={setInput}
+          onEnter={() => (feedback ? next() : check())}
           readOnly={!!feedback}
-          className={cn(
-            'stat-num h-14 text-center text-3xl font-semibold',
-            feedback && 'cursor-default opacity-50',
-          )}
         />
       </div>
 
