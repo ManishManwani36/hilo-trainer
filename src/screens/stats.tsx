@@ -14,6 +14,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { loadStats, resetStats, pct, avgMs, type Stats } from '@/lib/stats'
+import { rankFor } from '@/lib/rewards'
+import { useRewards } from '@/components/useRewards'
 
 function fmtResponse(ms: number): string {
   if (ms === 0) return '—'
@@ -50,6 +52,8 @@ function SectionTitle({ children }: { children: string }) {
 export function StatsScreen({ active }: { active: boolean }) {
   const [stats, setStats] = useState<Stats>(() => loadStats())
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const rewards = useRewards()
+  const rank = rankFor(rewards.xp)
 
   useEffect(() => {
     if (active) setStats(loadStats())
@@ -69,6 +73,41 @@ export function StatsScreen({ active }: { active: boolean }) {
   return (
     <div className="animate-rise-in pb-2">
       <ScreenHeader title="Stats" subtitle="Your training record, on this device." />
+
+      <SectionTitle>Rank</SectionTitle>
+      <Card size="sm">
+        <CardContent>
+          <div className="flex items-baseline justify-between gap-3">
+            <div className="font-heading text-2xl leading-none font-semibold text-gold">
+              {rank.name}
+            </div>
+            <div className="text-sm text-muted-foreground">
+              <span className="stat-num">{rewards.xp.toLocaleString('en-US')}</span> XP
+            </div>
+          </div>
+          {rank.nextAt !== null && (
+            <div className="mt-3">
+              <div className="h-1.5 overflow-hidden rounded-full bg-secondary/60">
+                <div
+                  className="h-full rounded-full bg-gold"
+                  style={{ width: `${Math.min(100, (rewards.xp / rank.nextAt) * 100)}%` }}
+                />
+              </div>
+              <div className="mt-1.5 text-[0.7rem] text-muted-foreground">
+                <span className="stat-num">
+                  {(rank.nextAt - rewards.xp).toLocaleString('en-US')}
+                </span>{' '}
+                XP to next rank
+              </div>
+            </div>
+          )}
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            <StatTile label="Streak" value={String(rewards.streak.current)} />
+            <StatTile label="Best streak" value={String(rewards.streak.best)} />
+            <StatTile label="Freezes" value={String(rewards.streak.freezes)} />
+          </div>
+        </CardContent>
+      </Card>
 
       <SectionTitle>Card Values</SectionTitle>
       <Card size="sm">
@@ -151,7 +190,8 @@ export function StatsScreen({ active }: { active: boolean }) {
           <DialogHeader>
             <DialogTitle>Reset all stats?</DialogTitle>
             <DialogDescription>
-              This wipes every counter across all four sections. It can't be undone.
+              This wipes every counter across the four training sections. Rank, XP, and
+              streak are kept. It can't be undone.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
