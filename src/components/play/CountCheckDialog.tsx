@@ -6,7 +6,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
+import { SignedInput } from '@/components/SignedInput'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -55,15 +55,11 @@ export function CountCheckDialog({ open, correctRC, onResult, onClose }: CountCh
 
         {revealed === null ? (
           <>
-            <Input
+            <SignedInput
               autoFocus
               value={input}
-              onChange={(e) => setInput(e.target.value.replace(/[^-\d]/g, ''))}
-              onKeyDown={(e) => e.key === 'Enter' && submit()}
-              inputMode="numeric"
-              autoComplete="off"
-              placeholder="0"
-              className="stat-num h-14 text-center text-3xl font-semibold"
+              onChange={setInput}
+              onEnter={submit}
             />
             <Button size="lg" onClick={submit}>
               Check count

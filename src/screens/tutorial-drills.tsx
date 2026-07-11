@@ -4,14 +4,13 @@ import { buildDeck, shuffle } from '@/lib/cards'
 import { hiloValue, runningCount, trueCount } from '@/lib/hilo'
 import { PlayingCard } from '@/components/PlayingCard'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { SignedInput } from '@/components/SignedInput'
 import { cn } from '@/lib/utils'
 
 // U+2212 minus for display so signs match the rest of the app.
 export const fmt = (n: number) => (n < 0 ? `−${Math.abs(n)}` : String(n))
 export const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : '0')
 
-const numeric = /^-?\d*$/
 
 // ── Step 3 · flash a card, tap its value, reach 5 correct ────────────────────
 type Choice = -1 | 0 | 1
@@ -179,18 +178,14 @@ export function SequenceCount({ onComplete }: { onComplete: () => void }) {
           >
             Final running count
           </label>
-          <Input
+          <SignedInput
             id="tut-seq-input"
             ref={inputRef}
             autoFocus
             value={input}
-            onChange={(e) => { if (numeric.test(e.target.value)) setInput(e.target.value) }}
-            onKeyDown={(e) => e.key === 'Enter' && submit()}
-            inputMode="numeric"
-            autoComplete="off"
-            placeholder="0"
+            onChange={setInput}
+            onEnter={submit}
             readOnly={!!result}
-            className={cn('stat-num h-14 text-center text-3xl font-semibold', result && 'opacity-60')}
           />
         </div>
       )}
@@ -294,17 +289,13 @@ export function TrueCountTry({ onComplete }: { onComplete: () => void }) {
         >
           Your true count
         </label>
-        <Input
+        <SignedInput
           id="tut-tc-input"
           ref={inputRef}
           value={input}
-          onChange={(e) => { if (numeric.test(e.target.value)) setInput(e.target.value) }}
-          onKeyDown={(e) => e.key === 'Enter' && submit()}
-          inputMode="numeric"
-          autoComplete="off"
-          placeholder="0"
+          onChange={setInput}
+          onEnter={submit}
           readOnly={!!result}
-          className={cn('stat-num h-14 text-center text-3xl font-semibold', result && 'opacity-60')}
         />
       </div>
 
