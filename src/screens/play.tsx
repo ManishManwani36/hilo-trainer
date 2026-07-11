@@ -1,16 +1,19 @@
-import { useEffect, useReducer, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { Action, GameState } from '@/lib/blackjack'
 import { act, availableActions, deal, newGame, nextRound, visibleCards } from '@/lib/blackjack'
 import { basicStrategy } from '@/lib/strategy'
 import { decksRemaining, runningCount, suggestedBetUnits, trueCount } from '@/lib/hilo'
 import { updateStats } from '@/lib/stats'
+import { emit } from '@/lib/events'
+import { loadSettings, saveSettings, type DeckCount, type Settings } from '@/lib/settings'
 import { PlayHeader, type PeekInfo } from '@/components/play/PlayHeader'
 import { PlayTable } from '@/components/play/PlayTable'
 import { BetPanel } from '@/components/play/BetPanel'
 import { PlayerActions } from '@/components/play/PlayerActions'
 import { SettlePanel } from '@/components/play/SettlePanel'
 import { CountCheckDialog } from '@/components/play/CountCheckDialog'
+import { DeckChangeConfirm } from '@/components/play/DeckChangeConfirm'
 
 const ACTION_LABEL: Record<Action, string> = {
   hit: 'Hit',
@@ -19,19 +22,11 @@ const ACTION_LABEL: Record<Action, string> = {
   split: 'Split',
 }
 
-type GameEvent = { type: 'set'; state: GameState } | { type: 'reset' }
-
-// PlayScreen unmounts whenever another tab is selected (App.tsx conditionally renders
-// tabs). Without this, remounting would re-run the lazy useReducer initializer and wipe
-// bankroll/shoe/count/in-progress hand. Mirroring state into a module-level variable
-// lets a later mount pick the in-progress game back up instead of starting fresh.
+// The solo game lives module-level so switching tabs (or bouncing through a campaign
+// level) never wipes the in-progress bankroll/shoe/count. Campaign runs a SEPARATE
+// in-memory game (SPEC A5) and must never touch this — the effect below only mirrors
+// the solo game.
 let savedGame: GameState | null = null
-
-function reducer(_state: GameState, event: GameEvent): GameState {
-  const next = event.type === 'reset' ? newGame() : event.state
-  savedGame = next
-  return next
-}
 
 function countInfo(state: GameState): PeekInfo {
   const rc = runningCount(visibleCards(state))
@@ -39,14 +34,27 @@ function countInfo(state: GameState): PeekInfo {
   return { rc, tc: trueCount(rc, remaining), decks: decksRemaining(remaining) }
 }
 
-export function PlayScreen() {
-  const [game, dispatch] = useReducer(reducer, undefined, () => savedGame ?? newGame())
+interface PlayScreenProps {
+  /** When present: forces the deck count, hides the deck selector, and shows Quit. */
+  campaign?: { decks: DeckCount; onExit: () => void }
+}
+
+export function PlayScreen({ campaign }: PlayScreenProps = {}) {
+  const [settings, setSettings] = useState<Settings>(() => loadSettings())
+  const [game, setGame] = useState<GameState>(() =>
+    campaign ? newGame({ decks: campaign.decks }) : (savedGame ?? newGame({ decks: settings.decks })),
+  )
   const [betUnits, setBetUnits] = useState(1)
-  const [coachOn, setCoachOn] = useState(true)
-  const [hintOn, setHintOn] = useState(true)
   const [peek, setPeek] = useState<PeekInfo | null>(null)
   const [countCheck, setCountCheck] = useState<{ correctRC: number } | null>(null)
+  const [justShuffled, setJustShuffled] = useState(false)
+  const [pendingDecks, setPendingDecks] = useState<DeckCount | null>(null)
   const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // Mirror only the solo game; the campaign game stays private to this mount.
+  useEffect(() => {
+    if (!campaign) savedGame = game
+  }, [game, campaign])
 
   useEffect(() => {
     return () => {
@@ -54,9 +62,14 @@ export function PlayScreen() {
     }
   }, [])
 
+  const decks: DeckCount = campaign ? campaign.decks : settings.decks
+  const coachOn = settings.coach
+  const hintOn = settings.hint
+
   const maxUnits = Math.max(1, Math.min(8, Math.floor(game.bankroll / game.unit)))
   const effBet = Math.min(betUnits, maxUnits)
   const canDeal = game.bankroll >= game.unit
+  const handNumber = game.roundsPlayed + (game.phase === 'settled' ? 0 : 1)
 
   function onSettle(next: GameState) {
     const round = (next.results ?? []).reduce((sum, r) => sum + r.delta, 0)
@@ -64,14 +77,16 @@ export function PlayScreen() {
       s.play.hands += next.hands.length
       s.play.bankrollDelta += round
     })
+    emit({ type: 'handSettled', outcomes: (next.results ?? []).map((r) => r.outcome), decks })
     if (next.roundsPlayed > 0 && next.roundsPlayed % 3 === 0) {
       setCountCheck({ correctRC: runningCount(visibleCards(next)) })
     }
   }
 
   function handleDeal() {
+    setJustShuffled(false)
     const next = deal(game, effBet)
-    dispatch({ type: 'set', state: next })
+    setGame(next)
     if (next.phase === 'settled') onSettle(next)
   }
 
@@ -87,24 +102,33 @@ export function PlayScreen() {
       s.play.strategyDecisions += 1
       if (byBook) s.play.strategyCorrect += 1
     })
+    // Emit for every action regardless of the coach toggle — the campaign evaluator
+    // needs the by-the-book signal even when the coach toast is silenced (SPEC A2).
+    emit({ type: 'strategyDecision', followedBook: byBook })
     if (coachOn && !byBook) {
       toast(`Book says: ${ACTION_LABEL[book]}`, {
         description: `You chose ${ACTION_LABEL[action]}`,
       })
     }
     const next = act(game, action)
-    dispatch({ type: 'set', state: next })
+    setGame(next)
     if (next.phase === 'settled') onSettle(next)
   }
 
   function handleNext() {
-    dispatch({ type: 'set', state: nextRound(game) })
+    const wasShuffle = game.needsShuffle
+    setGame(nextRound(game))
+    if (wasShuffle) {
+      setJustShuffled(true)
+      emit({ type: 'shoeShuffled' })
+    }
   }
 
   function handlePeek() {
     updateStats((s) => {
       s.play.peeks += 1
     })
+    emit({ type: 'peek' })
     setPeek(countInfo(game))
     if (peekTimer.current) clearTimeout(peekTimer.current)
     peekTimer.current = setTimeout(() => setPeek(null), 2000)
@@ -115,6 +139,28 @@ export function PlayScreen() {
       s.play.countChecks += 1
       if (correct) s.play.countChecksCorrect += 1
     })
+    emit({ type: 'countCheck', correct })
+  }
+
+  function handleRebuy() {
+    setGame(newGame({ decks }))
+    setBetUnits(1)
+    setJustShuffled(false)
+  }
+
+  function applyDeckChange(d: DeckCount) {
+    setSettings(saveSettings({ decks: d }))
+    setGame(newGame({ decks: d, bankroll: game.bankroll, unit: game.unit }))
+    setBetUnits(1)
+    setJustShuffled(false)
+    setPendingDecks(null)
+  }
+
+  // Fresh shoe (nothing dealt) → silent swap. Mid-shoe → confirm first (SPEC A3).
+  function requestDeckChange(d: DeckCount) {
+    if (d === decks) return
+    if (game.dealt > 0) setPendingDecks(d)
+    else applyDeckChange(d)
   }
 
   const suggested = suggestedBetUnits(countInfo(game).tc)
@@ -138,13 +184,16 @@ export function PlayScreen() {
     <div className="flex min-h-[calc(100dvh_-_9rem)] flex-col">
       <PlayHeader
         bankroll={game.bankroll}
-        round={game.roundsPlayed + (game.phase === 'settled' ? 0 : 1)}
+        hand={handNumber}
+        decks={decks}
+        decksLeft={decksRemaining(game.shoe.length)}
         coachOn={coachOn}
         hintOn={hintOn}
-        onToggleCoach={setCoachOn}
-        onToggleHint={setHintOn}
+        onToggleCoach={(v) => setSettings(saveSettings({ coach: v }))}
+        onToggleHint={(v) => setSettings(saveSettings({ hint: v }))}
         onPeek={handlePeek}
         peek={peek}
+        onQuit={campaign?.onExit}
       />
 
       <div className="mt-4 flex-1">
@@ -159,13 +208,14 @@ export function PlayScreen() {
             unit={game.unit}
             onChange={setBetUnits}
             onDeal={handleDeal}
-            onReset={() => {
-              dispatch({ type: 'reset' })
-              setBetUnits(1)
-            }}
+            onReset={handleRebuy}
             canDeal={canDeal}
             hintOn={hintOn}
             suggestedUnits={suggested}
+            justShuffled={justShuffled}
+            decks={decks}
+            onSelectDecks={requestDeckChange}
+            showDeckSelector={!campaign}
           />
         )}
         {game.phase === 'player' && <PlayerActions actions={playerActions} onAct={handleAct} />}
@@ -177,6 +227,12 @@ export function PlayScreen() {
         correctRC={countCheck?.correctRC ?? 0}
         onResult={onCountResult}
         onClose={() => setCountCheck(null)}
+      />
+
+      <DeckChangeConfirm
+        target={pendingDecks}
+        onConfirm={() => pendingDecks !== null && applyDeckChange(pendingDecks)}
+        onCancel={() => setPendingDecks(null)}
       />
     </div>
   )

@@ -199,3 +199,149 @@ soft A2–A6 → hit; A7 → stand vs 3–6. (10-valued cards J/Q/K/10 are equiv
   stands on soft 17; bust settles −bet; split/double flows; hole-card visibility in
   visibleCards; strategy spot checks (16v10 hit, 12v4 stand, 12v2 hit, 11v6 double,
   11vA hit, A7v9 hit, A7v3 double, 8,8vA split, 9,9v7 stand, 5,5v6 double-as-10).
+
+---
+
+# Addendum A — Tutorial, Settings, Shoe clarity, Campaign (v2)
+
+## A1. Settings (persisted)
+
+```ts
+// src/lib/settings.ts  (localStorage key: truecount:settings:v1)
+export type DeckCount = 1 | 2 | 4 | 6 | 8
+export interface Settings {
+  decks: DeckCount          // default 6
+  coach: boolean            // default true
+  hint: boolean             // default true
+  tutorialDone: boolean     // default false
+}
+export const defaultSettings: Settings
+export function loadSettings(): Settings           // merges stored partials over defaults; corrupt/missing → defaults
+export function saveSettings(patch: Partial<Settings>): Settings  // merge + persist + return
+```
+Play's Coach/Hint toggles move to this store (persisted). Deck difficulty labels:
+1 — "Single deck · easiest", 2 — "Double deck", 4 — "Four decks", 6 — "Vegas shoe", 8 — "Grinder".
+
+## A2. Training events (tiny pub/sub — the campaign's sensory system)
+
+```ts
+// src/lib/events.ts
+export type TrainingEvent =
+  | { type: 'cardValueAnswer'; correct: boolean; ms: number }
+  | { type: 'countdownFinish'; correct: boolean; seconds: number; speed: 'tap' | 'slow' | 'medium' | 'fast' }
+  | { type: 'trueCountAnswer'; correct: boolean }
+  | { type: 'handSettled'; outcomes: Outcome[]; decks: number }
+  | { type: 'countCheck'; correct: boolean }
+  | { type: 'strategyDecision'; followedBook: boolean }
+  | { type: 'peek' }
+  | { type: 'shoeShuffled' }
+export function emit(e: TrainingEvent): void
+export function subscribe(fn: (e: TrainingEvent) => void): () => void  // returns unsubscribe
+```
+Screens emit at the moment the thing happens (drills on each answer; play on settle,
+count-check close, peek press, action vs book, reshuffle). Stats keep using stats.ts
+directly — events are additive, not a stats refactor.
+
+## A3. Shoe / hand clarity (Play)
+
+- Header: "Hand N" (N = settled hands + 1 while a hand is live; the just-settled hand keeps
+  its own number until Next hand). Never "Round".
+- Shoe chip next to it: "6 decks · 3.5 left" (decksRemaining of undealt cards).
+- When a settle leaves `needsShuffle`: SettlePanel shows "Cut card out — new shoe next hand".
+- After the reshuffle happens (nextRound): betting panel shows a one-hand banner
+  "New shoe — count resets to 0" and `shoeShuffled` is emitted.
+- Deck selector: compact 1/2/4/6/8 pill row in the betting panel (with difficulty label of
+  the selected count). Changing decks mid-shoe → confirm dialog ("Ends the current shoe;
+  the count resets") → newGame with the new deck count, bankroll preserved, setting saved.
+  Fresh-shoe change (nothing dealt) needs no confirm.
+- All "Next round" copy becomes "Next hand". Count-check dialog copy stays.
+
+## A4. Tutorial (interactive, ~3 minutes)
+
+Full-screen stepper overlay (no router; rendered above the tab shell). Progress dots,
+Back/Continue, Skip (top-right, always available, sets tutorialDone).
+
+1. **Welcome** — "Casinos fear this. You can learn it in an afternoon." What counting is
+   (tracking the ratio of high to low cards), the blueberry-pie analogy: early slices with
+   no blueberries mean the rest of the pie is loaded — a shoe that has dealt many low cards
+   is loaded with tens and aces.
+2. **The values** — the three buckets (2–6 → +1, 7–9 → 0, 10–A → −1) with card visuals.
+3. **Try it** — flash cards one at a time; answer +1/0/−1; advance after 5 correct
+   (mistakes just show the right answer and keep going).
+4. **The running count** — you add every card you SEE, it carries across hands, full deck
+   nets 0.
+5. **Count a sequence** — 5 cards revealed one by one; user enters the final running count;
+   wrong → show the per-card math, let them retry once with new cards.
+6. **The true count** — RC ÷ decks remaining, ignore the remainder; one worked example
+   (RC 8, 3 decks → 2), then one interactive: RC −6, 2 decks → −3.
+7. **How to practice here** — 30-second tour: Play hides the count (Peek is training
+   wheels, count checks every 3rd hand, Coach flags off-book plays), Drills isolate skills,
+   Campaign ramps difficulty. CTA: "Start Campaign level 1" (or "Start playing").
+
+Completion sets `tutorialDone: true`. Entry points: auto-suggest card on Play when
+`!tutorialDone` ("New here? 3-minute tutorial"), and a "Restart tutorial" button on Learn.
+Component contract: `src/screens/tutorial.tsx` exports `TutorialFlow({ onDone }: { onDone(): void })`;
+App owns when to show it.
+
+## A5. Campaign (progressive challenge)
+
+5th tab: Play · Drills · Campaign · Learn · Stats (flag icon). Linear unlock; progress in
+localStorage `truecount:campaign:v1` as `{ completed: string[] }`.
+
+```ts
+// src/lib/campaign.ts
+export interface Level {
+  id: string; n: number; title: string; brief: string
+  mode: 'card-values' | 'countdown' | 'true-count' | 'play'
+  config?: { decks?: DeckCount; speed?: 'tap' | 'slow' | 'medium' | 'fast' }
+  goal: string                       // human-readable goal line shown in the HUD
+}
+export const LEVELS: Level[]
+export function loadCampaign(): { completed: string[] }
+export function completeLevel(id: string): void
+export function createEvaluator(level: Level): {
+  onEvent(e: TrainingEvent): void
+  status(): { state: 'active' | 'passed' | 'failed'; progress: string }  // e.g. "12/20 · 95%"
+  reset(): void
+}
+```
+
+Levels (evaluators are pure state machines over TrainingEvents; "session" = since Start/retry):
+1. `values-20` — Card values: 20 answers at ≥ 90% accuracy. (fails only below 90% after 20)
+2. `values-speed` — Card values: 30 answers, ≥ 90% accuracy, average ≤ 1.5s.
+3. `countdown-tap` — Deck countdown (tap): finish with the correct count.
+4. `countdown-90` — Deck countdown: correct in ≤ 90s.
+5. `tc-10` — True count: 10 correct in a row (a miss resets the streak, not the level).
+6. `play-1-deck` — Play, 1 deck: 3 count checks correct in one session, no peeks
+   (a peek fails the attempt).
+7. `play-strategy` — Play, 2 decks: 10 hands with 100% by-the-book decisions.
+8. `countdown-60` — Deck countdown: correct in ≤ 60s.
+9. `play-6-deck` — Play, 6 decks: 5 count checks correct, no peeks.
+10. `boss` — Play, 6 decks: 20 hands, ≥ 95% book decisions, every count check correct, no peeks.
+
+Campaign screen: level list (done ✓ / current ▶ / locked 🔒 with muted styling), tap current
+→ brief + Start. Running a level mounts the target mode with a slim goal HUD (goal line +
+live `progress` + Quit). Pass → completion card ("Level N cleared") + unlock next; fail →
+"Retry" resets the evaluator (and the mode session where applicable).
+Reuse, don't fork: campaign renders the SAME drill components; Play levels mount the play
+screen with `campaign={{ decks, onExit }}` — play must accept an optional campaign prop that
+(a) forces deck count, (b) uses a separate in-memory game (never touches the saved solo
+game), (c) hides the deck selector.
+
+## A6. Persistence rules (audit target)
+
+- Every localStorage read: try/catch, JSON.parse guarded, schema-shape check, fall back to
+  defaults without throwing (localStorage may be unavailable — private mode / disabled).
+- Every write: try/catch, silent no-op on quota/unavailable.
+- Keys are versioned (`:v1`); unknown fields ignored on load, defaults fill missing fields.
+- Stats/settings/campaign survive reload; solo Play game state is intentionally in-memory
+  only (module-level), documented as such.
+
+## A7. Verification bar (v2 additions)
+
+- Unit tests: settings load/save/merge/corrupt; events emit/subscribe/unsubscribe; every
+  campaign evaluator (pass path, fail path, reset) with synthetic event streams; deck-count
+  plumbing (newGame respects each DeckCount).
+- Manual browser: tutorial end-to-end (all 7 steps incl. both interactives), deck switch
+  mid-shoe (confirm → new shoe banner → count reset), shoe chip + cut-card warning appear,
+  campaign level 1 pass unlocks level 2 and survives reload, stats survive reload.

@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { Divide } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { emit } from '@/lib/events'
 import { updateStats, pct } from '@/lib/stats'
 import { cn } from '@/lib/utils'
 
@@ -41,6 +42,7 @@ export function DrillTrueCount() {
     setStreak(nextStreak)
     setSession((s) => ({ attempts: s.attempts + 1, correct: s.correct + (correct ? 1 : 0) }))
     setFeedback({ correct, expected })
+    emit({ type: 'trueCountAnswer', correct })
     updateStats((s) => {
       s.trueCount.attempts += 1
       if (correct) s.trueCount.correct += 1

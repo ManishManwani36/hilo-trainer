@@ -19,12 +19,12 @@ export function SettlePanel({ state, onNext }: { state: GameState; onNext: () =>
       {state.needsShuffle && (
         <div className="flex items-center gap-1.5 text-[0.72rem] text-muted-foreground">
           <Shuffle className="size-3.5" />
-          Cut card reached — shoe reshuffles next round
+          Cut card out — new shoe next hand
         </div>
       )}
 
       <Button className="w-full" size="lg" onClick={onNext}>
-        Next round
+        Next hand
       </Button>
     </div>
   )

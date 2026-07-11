@@ -1,4 +1,6 @@
+import { GraduationCap } from 'lucide-react'
 import { ScreenHeader } from '@/components/ScreenHeader'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
@@ -55,7 +57,7 @@ function SectionLabel({ children }: { children: string }) {
   )
 }
 
-export function LearnScreen() {
+export function LearnScreen({ onRestartTutorial }: { onRestartTutorial: () => void }) {
   return (
     <div className="animate-rise-in">
       <ScreenHeader title="Learn" subtitle="The Hi-Lo system, distilled." />
@@ -147,6 +149,12 @@ export function LearnScreen() {
           ))}
         </CardContent>
       </Card>
+
+      <SectionLabel>Interactive tutorial</SectionLabel>
+      <Button variant="secondary" className="w-full" size="lg" onClick={onRestartTutorial}>
+        <GraduationCap className="size-4" />
+        Restart tutorial
+      </Button>
     </div>
   )
 }

@@ -3,6 +3,7 @@ import { RotateCcw } from 'lucide-react'
 import type { Card } from '@/lib/cards'
 import { buildDeck, shuffle } from '@/lib/cards'
 import { hiloValue } from '@/lib/hilo'
+import { emit } from '@/lib/events'
 import { PlayingCard } from '@/components/PlayingCard'
 import { Button } from '@/components/ui/button'
 import { updateStats, pct } from '@/lib/stats'
@@ -46,6 +47,7 @@ export function DrillCardValues() {
       totalRt: s.totalRt + rt,
     }))
     setFeedback({ choice, correct })
+    emit({ type: 'cardValueAnswer', correct, ms: Math.round(rt) })
     updateStats((s) => {
       s.cardValues.attempts += 1
       if (correct) s.cardValues.correct += 1

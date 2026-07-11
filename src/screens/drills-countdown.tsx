@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Card } from '@/lib/cards'
 import { buildDeck, shuffle } from '@/lib/cards'
 import { hiloValue } from '@/lib/hilo'
+import { emit } from '@/lib/events'
 import { PlayingCard } from '@/components/PlayingCard'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -81,6 +82,7 @@ export function DrillCountdown() {
     const correct = parsed === correctRC
     setResult({ correctRC, userRC: parsed, correct })
     setStep('result')
+    emit({ type: 'countdownFinish', correct, seconds: elapsedFinal / 1000, speed: mode })
     const t = Math.round(elapsedFinal)
     updateStats((s) => {
       s.countdown.runs += 1
