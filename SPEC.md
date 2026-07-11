@@ -391,8 +391,10 @@ export interface DailyEntry {
 export function loadRewards(): RewardsState
 export function startRewards(): () => void      // subscribe to events; returns teardown
 export function completeDaily(): void           // DailyScreen calls at recipe end (+20 XP, ticks day)
-export function levelPassed(id: string): void   // campaign-run calls next to completeLevel()
+export function levelPassed(id: string, r: { stars: 1 | 2 | 3; prevStars: 0 | 1 | 2 | 3; firstPass: boolean }): void
 export function subscribeCelebrations(fn: (c: Celebration) => void): () => void
+export function subscribeChanges(fn: () => void): () => void   // any state change (React binding)
+export function getSnapshot(): RewardsState                    // stable ref between changes (for useSyncExternalStore)
 export interface Celebration { tier: 1 | 2 | 3; title: string; detail?: string; flavor: number }
 export function rankFor(xp: number): { name: string; n: number; nextAt: number | null }
 ```
@@ -448,7 +450,8 @@ reusing the SAME drill/play components the campaign already mounts:
 - **A. Warm-up** — 15 card-value flashes (advance at 15 attempts; accuracy shown).
 - **B. TC gauntlet** — 5 true-count conversions.
 - **C. Table time** — 4 played hands (campaign-style isolated game, saved solo game
-  untouched), count check forced on the final hand.
+  untouched); the standard every-3rd-hand count check lands on hand 3 — no special
+  plumbing.
 
 Finish → `completeDaily()` → recap card (B6) + celebration. Quit mid-way = no tick, no
 partial XP beyond what individual correct answers already earned.
@@ -507,9 +510,11 @@ Star criteria — 1★ is always the existing pass bar (never harder than today)
   per row (★★☆). Stars only ever improve: `max(old, new)`.
 - Pre-star completions grandfather as completed-but-unstarred ("—"); replay to earn.
   Honest: their performance was never measured, so no fake 1★.
-- XP anti-farming: first pass +25 (boss +100) per B3. Replays award **+15 per newly
-  gained star**, nothing for a repeat pass at the same or lower stars. Correct answers
-  during a replay still earn normal per-event XP — real practice is real.
+- XP anti-farming: first pass +25 (boss +100) per B3, **plus +15 per star** earned above
+  the level's previous best (a 3★ first pass banks all three). Repeat passes at the same
+  or lower stars pay nothing. Correct answers during a replay still earn normal
+  per-event XP — real practice is real. Fully starring a level is worth the same total
+  XP regardless of path.
 - Celebrations: pass = T2 · 3★ pass = T3 · star improvement on replay = T2.
 
 ## B8. Deferred / cut (decided 2026-07-11)
