@@ -345,3 +345,204 @@ game), (c) hides the deck selector.
 - Manual browser: tutorial end-to-end (all 7 steps incl. both interactives), deck switch
   mid-shoe (confirm → new shoe banner → count reset), shoe chip + cut-card warning appear,
   campaign level 1 pass unlocks level 2 and survives reload, stats survive reload.
+
+# Addendum B — Engagement layer (v3)
+
+North star: **daily touch**. The player opens the app every day, even for 3 minutes,
+because spaced daily reps are what make counting automatic. Everything below is honest
+gamification: variable celebration of REAL skill events, a streak with earned mercy, an
+XP ladder over accuracy. The table never lies and the rewards never influence it.
+
+## B1. Honest-mechanics invariants (non-negotiable, audit target)
+
+1. The reward engine **observes, never influences** — no code path from `rewards.ts` into
+   deck, shuffle, dealing, or outcomes. It subscribes to events and exposes read state.
+2. Celebration magnitude derives from **real difficulty**; randomness affects visual
+   flavor only (confetti palette, headline copy), never the tier or implied achievement.
+3. No fake near-misses, no manufactured scarcity, no XP decay, no guilt copy on streak
+   loss ("Streak ended at 12 — your best is safe" — never shaming).
+4. XP accrues **only from correct actions**, difficulty-priced. Zero XP for opens,
+   time-on-app, or volume without correctness.
+5. Gameplay randomness stays uniform, unchanged from v1. Freezes are earned by practice,
+   never sold, gifted, or randomly dropped.
+
+## B2. Reward engine (`src/lib/rewards.ts`)
+
+Pure lib module, same shape as the campaign's sensory wiring: subscribes to
+`events.ts`, computes XP / streak / celebration tiers, persists to localStorage
+`truecount:rewards:v1` (A6 rules apply: corrupt-safe merge, versioned key, silent no-op
+writes).
+
+```ts
+export interface RewardsState {
+  xp: number
+  streak: { current: number; best: number; freezes: number; lastTick: string | null } // 'YYYY-MM-DD' local
+  dailyHistory: DailyEntry[]        // rolling 30, newest last — recap baseline source
+  pbs: { countdownBestSeconds: number | null; cardValueBestAvgMs: number | null }
+  seenRanks: string[]               // rank-up celebration fires once per rank
+}
+export interface DailyEntry {
+  date: string                      // 'YYYY-MM-DD' local
+  attempts: number; correct: number; xp: number
+  byCategory: Record<'cardValues' | 'trueCount' | 'countChecks' | 'strategy',
+                     { attempts: number; correct: number }>
+  bestMoment: string | null         // e.g. "Nailed TC +4 with 1.5 decks left"
+}
+export function loadRewards(): RewardsState
+export function startRewards(): () => void      // subscribe to events; returns teardown
+export function completeDaily(): void           // DailyScreen calls at recipe end (+20 XP, ticks day)
+export function levelPassed(id: string): void   // campaign-run calls next to completeLevel()
+export function subscribeCelebrations(fn: (c: Celebration) => void): () => void
+export interface Celebration { tier: 1 | 2 | 3; title: string; detail?: string; flavor: number }
+export function rankFor(xp: number): { name: string; n: number; nextAt: number | null }
+```
+
+Event payload extension (additive; only the play emitter changes):
+`{ type: 'countCheck'; correct: boolean; decks?: DeckCount; decksRemaining?: number; trueCount?: number }` —
+the engine needs shoe depth (penetration = 1 − decksRemaining/decks) and TC at check
+time to price difficulty. Optional fields; existing tests untouched.
+
+## B3. XP + rank ladder
+
+Correct actions only. Flat table, no multipliers (v3 keeps it dumb on purpose):
+
+| Event (correct) | XP |
+|---|---|
+| `cardValueAnswer` | 1 |
+| `strategyDecision` (followedBook) | 1 |
+| `trueCountAnswer` | 3 |
+| `countCheck` | 8 (+4 when penetration > 50%) |
+| `countdownFinish` | 15 (+5 medium / +10 fast) |
+| Daily session complete | 20 |
+| Campaign level pass | 25 (boss: 100) |
+
+Ranks (name · threshold): Tourist 0 · Pit Rookie 150 · Grinder 400 · Spotter 900 ·
+Back-Counter 1 800 · Gorilla 3 200 · Big Player 5 500 · Card Shark 9 000 ·
+High Roller 14 000 · **Blacklisted** 21 000. Rank-up = T2 celebration, once per rank
+(`seenRanks`). Current rank + progress bar to next live on the Stats screen.
+
+## B4. Celebration tiers (variable by real difficulty, never by dice)
+
+- **T0 routine** — engine silent; screens keep their existing inline right/wrong feedback.
+- **T1 nice** (toast + `flash-in`): in-drill correct-streak milestones (10/25/50),
+  routine `countCheck` hit (shallow shoe, small TC).
+- **T2 big** (rise-in card + confetti burst): `countCheck` hit with penetration > 50% or
+  |TC| ≥ 2, `countdownFinish` correct at fast, rank-up, campaign level pass, daily complete.
+- **T3 jackpot** (full-screen confetti + special card): boss pass, all-time countdown PB
+  (correct + faster than stored best), deep-shoe check (penetration ≥ 75% and |TC| ≥ 3),
+  streak milestones 7 / 30 / 100.
+- The variable-ratio schedule is the **natural distribution of hard moments** — deep
+  shoes and big true counts are rare because the game is honest, which is exactly what
+  makes the big fanfare feel earned. Flavor variance: each tier has 3–4 visual/copy
+  variants chosen at random (`flavor`).
+- Rate limit: at most one T2+ per 4 s; queued, coalesced to the highest pending tier.
+- `CelebrationLayer` — portal overlay component, subscribes via `subscribeCelebrations`;
+  pure CSS/DOM confetti particles (no library, no audio — the app is silent and stays so).
+
+## B5. Daily session + streak
+
+**Daily** (~3 min, full-screen overlay like `TutorialFlow`; App owns mounting;
+`DailyScreen({ onExit })`). Three segments, each a pure evaluator over TrainingEvents
+reusing the SAME drill/play components the campaign already mounts:
+
+- **A. Warm-up** — 15 card-value flashes (advance at 15 attempts; accuracy shown).
+- **B. TC gauntlet** — 5 true-count conversions.
+- **C. Table time** — 4 played hands (campaign-style isolated game, saved solo game
+  untouched), count check forced on the final hand.
+
+Finish → `completeDaily()` → recap card (B6) + celebration. Quit mid-way = no tick, no
+partial XP beyond what individual correct answers already earned.
+
+**Day credit (hybrid):** the calendar day ticks on ANY of: daily session completed ·
+30 answer events in any mode (attempts count — showing up is practice; XP still needs
+correctness) · campaign level pass.
+
+**Streak rules:** day boundary = local midnight (`lastTick` stored as local
+'YYYY-MM-DD'). Same-day re-tick is a no-op. +1 freeze earned per 7 consecutive ticked
+days, bank cap 2. On the first tick after a gap: missed days auto-consume banked freezes
+(up to 2); a gap larger than the bank resets `current` to 1 (`best` preserved, gentle
+copy per B1.3).
+
+**Entry points:** `StreakChip` (flame + count, subtle pulse when today unticked) rendered
+once by App, floating top-right inside the safe area, hidden while any full-screen
+overlay (tutorial / daily / campaign-run) is up; tap → Daily. Plus a hero card on Play
+("Daily · 3 min · 🔥 12") when today is unticked, collapsing to a slim ✓ row once done.
+
+## B6. Skill-delta recap (end of Daily only)
+
+Recap card shows: per-segment accuracy today vs the trailing-7-daily-entries baseline
+(hide the delta when history < 3 entries — no fake baselines), average response-time
+delta for card values, `bestMoment` line, XP earned today, streak state (+freeze earned,
+if any). Data comes from `dailyHistory` — no new tracking paths.
+
+## B7. Campaign stars + replay
+
+Passing a level currently jumps straight to "Level N cleared". Instead: pass → results
+card — per-goal stat lines, a staggered star reveal (1★ good / 2★ great / 3★ excellent),
+then Retry / Next level / Exit. Fail keeps the existing retry card.
+
+```ts
+// campaign.ts additions (all additive)
+export interface LevelResult { stars: 1 | 2 | 3; lines: string[] }  // e.g. "Accuracy 19/20 · 95%"
+// Evaluator gains:        result(): LevelResult | null   // non-null once state === 'passed'
+// CampaignProgress gains: stars?: Record<string, number> // best per level id
+```
+
+Star criteria — 1★ is always the existing pass bar (never harder than today):
+
+| Level | 2★ | 3★ |
+|---|---|---|
+| values-20 | ≥ 95% | 100% |
+| values-speed | ≥ 95% · avg ≤ 1.2s | 100% · avg ≤ 1.0s |
+| countdown-tap | ≤ 120s | ≤ 90s |
+| countdown-90 | ≤ 75s | ≤ 60s |
+| tc-10 | ≤ 2 misses total | 0 misses (clean 10) |
+| play-1-deck | + ≥ 90% book | + 100% book |
+| play-strategy | + no peeks | + no peeks · all count checks correct |
+| countdown-60 | ≤ 50s | ≤ 40s |
+| play-6-deck | + ≥ 95% book | + 100% book |
+| boss | ≤ 1 book error | 0 book errors |
+
+- Campaign list: completed levels stay tappable — replay chases stars. Best stars shown
+  per row (★★☆). Stars only ever improve: `max(old, new)`.
+- Pre-star completions grandfather as completed-but-unstarred ("—"); replay to earn.
+  Honest: their performance was never measured, so no fake 1★.
+- XP anti-farming: first pass +25 (boss +100) per B3. Replays award **+15 per newly
+  gained star**, nothing for a repeat pass at the same or lower stars. Correct answers
+  during a replay still earn normal per-event XP — real practice is real.
+- Celebrations: pass = T2 · 3★ pass = T3 · star improvement on replay = T2.
+
+## B8. Deferred / cut (decided 2026-07-11)
+
+- **Cosmetics (card backs / felt colors)** — cut for v3; XP ladder pays out in rank
+  identity only. Revisit if the ladder feels hollow after real use.
+- **Haptics** — cut; iOS Safari has no `navigator.vibrate` and the iOS 17.4+
+  switch-toggle hack is too fragile to build on.
+- **Push nudges** — cut from v3 build; the streak IS the return trigger. See B9.
+
+## B9. Push-nudge research note (for a future addendum)
+
+Local-only scheduled notifications from an installed iOS PWA are **not possible**: the
+Notification Triggers API is abandoned, service workers don't run while a closed iOS PWA
+sleeps, and `setAppBadge` only works while running or from a push event. Every working
+notification path goes through a real Web Push sender (VAPID). Zero-cost single-user
+option if we ever want it: a GitHub Actions scheduled workflow + `web-push`, with the
+one PushSubscription JSON stored as a repo secret — no server, but subscriptions rotate
+and need occasional re-pasting. Declarative Web Push (iOS 18.4+) simplifies the client,
+not the sender requirement.
+
+## B10. Verification bar (v3 additions)
+
+- Unit tests: XP pricing per event type (incl. penetration bonus and optional-field
+  absence); tier selection (routine vs difficulty-priced vs jackpot, rate-limit
+  coalescing); streak/freeze transitions — same-day idempotent, consecutive days, 1-day
+  gap with freeze, 2-day gap with 2 freezes, 3-day gap reset, freeze earn cadence + cap;
+  rank boundaries + `seenRanks` once-only; rewards persistence corrupt-merge; recap
+  baseline math (incl. < 3-entry hide rule); daily segment evaluators (pass, quit mid-way);
+  star thresholds for every level (synthetic streams at each 1★/2★/3★ boundary);
+  stars-only-improve merge; replay XP delta rule (new star pays, repeat pass doesn't).
+- Manual browser: full Daily end-to-end (3 segments → recap → streak tick → chip
+  updates), hybrid credit via 30 drill answers, celebration tiers fire and coalesce
+  under rapid events, reload survives (xp/streak/history/stars), StreakChip respects iOS
+  safe zone, level pass shows results card + star reveal, replay of a completed level
+  improves stars and pays only the delta, grandfathered levels show "—" and stay playable.
