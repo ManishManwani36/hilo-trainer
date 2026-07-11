@@ -50,6 +50,7 @@ export function PlayScreen({ campaign }: PlayScreenProps = {}) {
   const [justShuffled, setJustShuffled] = useState(false)
   const [pendingDecks, setPendingDecks] = useState<DeckCount | null>(null)
   const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
 
   // Mirror only the solo game; the campaign game stays private to this mount.
   useEffect(() => {
@@ -61,6 +62,21 @@ export function PlayScreen({ campaign }: PlayScreenProps = {}) {
       if (peekTimer.current) clearTimeout(peekTimer.current)
     }
   }, [])
+
+  // The solo instance stays mounted (just CSS-hidden) while off-tab, so a settings write
+  // from a separate campaign PlayScreen mount (same persisted key) can leave this
+  // instance's cached state stale. Re-sync from storage whenever this instance becomes
+  // visible again (e.g. switching back to the Play tab).
+  useEffect(() => {
+    if (campaign) return
+    const el = rootRef.current
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setSettings(loadSettings())
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [campaign])
 
   const decks: DeckCount = campaign ? campaign.decks : settings.decks
   const coachOn = settings.coach
@@ -154,6 +170,7 @@ export function PlayScreen({ campaign }: PlayScreenProps = {}) {
     setBetUnits(1)
     setJustShuffled(false)
     setPendingDecks(null)
+    emit({ type: 'shoeShuffled' })
   }
 
   // Fresh shoe (nothing dealt) → silent swap. Mid-shoe → confirm first (SPEC A3).
@@ -181,7 +198,7 @@ export function PlayScreen({ campaign }: PlayScreenProps = {}) {
     : availableActions(game)
 
   return (
-    <div className="flex min-h-[calc(100dvh_-_9rem)] flex-col">
+    <div ref={rootRef} className="flex min-h-[calc(100dvh_-_9rem)] flex-col">
       <PlayHeader
         bankroll={game.bankroll}
         hand={handNumber}

@@ -2,7 +2,7 @@ import type { Card } from '@/lib/cards'
 import { hiloValue } from '@/lib/hilo'
 import { PlayingCard } from '@/components/PlayingCard'
 import { cn } from '@/lib/utils'
-import { StepHeading, StepLede, signed } from './tutorial-drills'
+import { StepHeading, StepLede, fmt, signed } from './tutorial-drills'
 
 const c = (rank: Card['rank'], suit: Card['suit']): Card => ({ rank, suit })
 
@@ -121,7 +121,7 @@ export function RunningCountStep() {
             <span className="stat-num text-[0.7rem] text-muted-foreground">
               {signed(hiloValue(card))}
             </span>
-            <span className="stat-num text-sm font-semibold text-gold">{r < 0 ? `−${Math.abs(r)}` : r}</span>
+            <span className="stat-num text-sm font-semibold text-gold">{fmt(r)}</span>
           </div>
         ))}
       </div>

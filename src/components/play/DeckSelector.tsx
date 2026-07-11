@@ -31,8 +31,9 @@ export function DeckSelector({
               type="button"
               onClick={() => onSelect(d)}
               aria-pressed={active}
+              aria-label={`${d} deck${d === 1 ? '' : 's'}`}
               className={cn(
-                'stat-num flex h-9 w-9 items-center justify-center rounded-xl text-sm font-semibold ring-1 transition active:translate-y-px',
+                'stat-num flex h-11 w-11 items-center justify-center rounded-xl text-sm font-semibold ring-1 transition active:translate-y-px',
                 active
                   ? 'bg-gold/15 text-gold ring-gold/40'
                   : 'bg-secondary/60 text-muted-foreground ring-border hover:text-foreground',

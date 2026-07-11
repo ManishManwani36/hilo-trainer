@@ -11,7 +11,7 @@ export function SettlePanel({ state, onNext }: { state: GameState; onNext: () =>
     <div className="animate-rise-in flex flex-col items-center gap-3">
       <div className="text-center">
         <span className="text-[0.68rem] tracking-[0.15em] text-muted-foreground uppercase">
-          Round result
+          Hand result
         </span>
         <div className={`stat-num text-2xl font-semibold ${tone}`}>{netLabel} chips</div>
       </div>

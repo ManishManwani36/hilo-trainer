@@ -178,6 +178,17 @@ describe('values-speed evaluator', () => {
     expect(ev.status().state).toBe('failed') // 26/30 ≈ 86.7%
   })
 
+  it('passes when avg is exactly the 1.5s cap (boundary inclusive)', () => {
+    const ev = feed('values-speed', Array.from({ length: 30 }, () => cv(true, 1500)))
+    expect(ev.status().state).toBe('passed')
+    expect(ev.status().progress).toBe('30/30 · 100% · 1.5s')
+  })
+
+  it('fails just past the 1.5s cap', () => {
+    const ev = feed('values-speed', Array.from({ length: 30 }, () => cv(true, 1501)))
+    expect(ev.status().state).toBe('failed')
+  })
+
   it('reset restarts the attempt', () => {
     const ev = feed('values-speed', Array.from({ length: 30 }, () => cv(true, 2000)))
     expect(ev.status().state).toBe('failed')

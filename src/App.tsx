@@ -51,14 +51,22 @@ function App() {
           <LearnScreen onRestartTutorial={openTutorial} />
         </div>
         <div className={tab === 'stats' ? undefined : 'hidden'}>
-          <StatsScreen />
+          <StatsScreen active={tab === 'stats'} />
         </div>
       </main>
 
       <TabBar active={tab} onChange={setTab} />
       <Toaster position="top-center" offset={16} />
 
-      {showTutorial && <TutorialFlow onDone={closeTutorial} />}
+      {showTutorial && (
+        <TutorialFlow
+          onDone={closeTutorial}
+          onStartCampaign={() => {
+            closeTutorial()
+            setTab('campaign')
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -78,14 +86,14 @@ function TutorialSuggestionCard({
         <p className="text-[0.85rem] font-medium text-foreground">New here?</p>
         <p className="text-[0.78rem] text-muted-foreground">3-minute tutorial</p>
       </div>
-      <Button size="sm" onClick={onStart}>
+      <Button size="lg" onClick={onStart}>
         Start
       </Button>
       <button
         type="button"
         onClick={onDismiss}
         aria-label="Dismiss"
-        className="-mr-1 -ml-1 flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
+        className="-mr-1 flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
       >
         <X className="size-4" />
       </button>

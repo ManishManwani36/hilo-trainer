@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react'
 import { Check, Flag, X } from 'lucide-react'
 import type { Level } from '@/lib/campaign'
 import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
 import { PlayScreen } from '@/screens/play'
 import { DrillCardValues } from '@/screens/drills-card-values'
 import { DrillCountdown } from '@/screens/drills-countdown'
@@ -44,14 +44,16 @@ export function CampaignRun({
 }: CampaignRunProps) {
   if (stage === 'passed') {
     return (
-      <ResultCard>
-        <div className="flex size-16 items-center justify-center rounded-full bg-gold/12 ring-1 ring-gold/30">
-          <Check className="size-8 text-gold" strokeWidth={2.4} />
+      <div className="animate-rise-in flex flex-col items-center px-2 py-14 text-center">
+        <div role="status" aria-live="assertive" className="contents">
+          <div className="flex size-16 items-center justify-center rounded-full bg-gold/12 ring-1 ring-gold/30">
+            <Check className="size-8 text-gold" strokeWidth={2.4} />
+          </div>
+          <h2 className="mt-5 font-heading text-2xl font-semibold text-gold">
+            Level {level.n} cleared
+          </h2>
+          <p className="mt-1.5 text-sm text-muted-foreground">{level.title}</p>
         </div>
-        <h2 className="mt-5 font-heading text-2xl font-semibold text-gold">
-          Level {level.n} cleared
-        </h2>
-        <p className="mt-1.5 text-sm text-muted-foreground">{level.title}</p>
         <div className="mt-8 flex w-full flex-col gap-2">
           {hasNext ? (
             <Button size="lg" className="w-full" onClick={onNext}>
@@ -67,19 +69,21 @@ export function CampaignRun({
             Back to campaign
           </Button>
         </div>
-      </ResultCard>
+      </div>
     )
   }
 
   if (stage === 'failed') {
     return (
-      <ResultCard>
-        <div className="flex size-16 items-center justify-center rounded-full bg-suit-red/12 ring-1 ring-suit-red/30">
-          <X className="size-8 text-suit-red" strokeWidth={2.4} />
+      <div className="animate-rise-in flex flex-col items-center px-2 py-14 text-center">
+        <div role="status" aria-live="assertive" className="contents">
+          <div className="flex size-16 items-center justify-center rounded-full bg-suit-red/12 ring-1 ring-suit-red/30">
+            <X className="size-8 text-suit-red" strokeWidth={2.4} />
+          </div>
+          <h2 className="mt-5 font-heading text-2xl font-semibold text-suit-red">Not this time</h2>
+          <p className="mt-1.5 max-w-[16rem] text-sm text-muted-foreground">{level.goal}</p>
+          {progress && <p className="stat-num mt-2 text-sm text-foreground/80">{progress}</p>}
         </div>
-        <h2 className="mt-5 font-heading text-2xl font-semibold text-suit-red">Not this time</h2>
-        <p className="mt-1.5 max-w-[16rem] text-sm text-muted-foreground">{level.goal}</p>
-        {progress && <p className="stat-num mt-2 text-sm text-foreground/80">{progress}</p>}
         <div className="mt-8 flex w-full flex-col gap-2">
           <Button size="lg" className="w-full" onClick={onRetry}>
             Retry
@@ -88,7 +92,7 @@ export function CampaignRun({
             Back to campaign
           </Button>
         </div>
-      </ResultCard>
+      </div>
     )
   }
 
@@ -102,11 +106,17 @@ export function CampaignRun({
           </span>
           <div className="flex items-center gap-2">
             {progress && (
-              <span className="stat-num text-sm font-semibold text-gold">{progress}</span>
+              <span
+                role="status"
+                aria-live="polite"
+                className="stat-num text-sm font-semibold text-gold"
+              >
+                {progress}
+              </span>
             )}
             <Button
               variant="ghost"
-              size="xs"
+              size="sm"
               className="-mr-1 text-muted-foreground"
               onClick={onQuit}
             >
@@ -134,22 +144,32 @@ function ModeMount({
 }) {
   switch (level.mode) {
     case 'card-values':
-      return <DrillCardValues key={runKey} />
+      return (
+        <Card key={runKey}>
+          <CardContent className="py-2">
+            <DrillCardValues />
+          </CardContent>
+        </Card>
+      )
     case 'countdown':
-      return <DrillCountdown key={runKey} />
+      return (
+        <Card key={runKey}>
+          <CardContent className="py-2">
+            <DrillCountdown forcedSpeed={level.config?.speed} />
+          </CardContent>
+        </Card>
+      )
     case 'true-count':
-      return <DrillTrueCount key={runKey} />
+      return (
+        <Card key={runKey}>
+          <CardContent className="py-2">
+            <DrillTrueCount />
+          </CardContent>
+        </Card>
+      )
     case 'play':
       return (
         <PlayScreen key={runKey} campaign={{ decks: level.config?.decks ?? 6, onExit }} />
       )
   }
-}
-
-function ResultCard({ children }: { children: ReactNode }) {
-  return (
-    <div className="animate-rise-in flex flex-col items-center px-2 py-14 text-center">
-      {children}
-    </div>
-  )
 }

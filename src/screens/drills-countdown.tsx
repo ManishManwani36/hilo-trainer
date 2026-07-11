@@ -24,8 +24,8 @@ const MODES: { key: Mode; label: string; sub: string }[] = [
 const VISIBLE = 51 // one card held back
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`
 
-export function DrillCountdown() {
-  const [mode, setMode] = useState<Mode>('tap')
+export function DrillCountdown({ forcedSpeed }: { forcedSpeed?: Mode } = {}) {
+  const [mode, setMode] = useState<Mode>(forcedSpeed ?? 'tap')
   const [step, setStep] = useState<Step>('setup')
   const [deck, setDeck] = useState<Card[]>([])
   const [idx, setIdx] = useState(0)
@@ -107,7 +107,7 @@ export function DrillCountdown() {
           hidden card.
         </p>
         <div className="grid w-full grid-cols-2 gap-2.5">
-          {MODES.map((m) => (
+          {(forcedSpeed ? MODES.filter((m) => m.key === forcedSpeed) : MODES).map((m) => (
             <button
               key={m.key}
               type="button"
@@ -238,9 +238,11 @@ export function DrillCountdown() {
             <Button className="w-full" size="lg" onClick={start}>
               Run again
             </Button>
-            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setStep('setup')}>
-              Change speed
-            </Button>
+            {!forcedSpeed && (
+              <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setStep('setup')}>
+                Change speed
+              </Button>
+            )}
           </>
         )}
       </div>

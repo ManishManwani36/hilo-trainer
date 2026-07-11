@@ -314,7 +314,7 @@ export function TrueCountTry({ onComplete }: { onComplete: () => void }) {
             <span className="stat-num font-semibold text-gold">Correct — true count {fmt(expected)}.</span>
           ) : (
             <span className="stat-num font-semibold text-suit-red">
-              True count is {fmt(expected)} — −6 ÷ 2.
+              True count is {fmt(expected)} — {fmt(TRY_RC)} ÷ {TRY_DECKS}.
             </span>
           ))}
       </div>
