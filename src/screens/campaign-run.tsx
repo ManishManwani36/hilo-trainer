@@ -1,5 +1,6 @@
-import { Check, Flag, X } from 'lucide-react'
-import type { Level } from '@/lib/campaign'
+import { Check, Flag, Star, X } from 'lucide-react'
+import type { Level, LevelResult } from '@/lib/campaign'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { PlayScreen } from '@/screens/play'
@@ -20,6 +21,8 @@ interface CampaignRunProps {
   level: Level
   stage: RunStage
   progress: string
+  /** Star rating + stat lines for the results card; non-null once passed. */
+  result: LevelResult | null
   /** Bumped on each start/retry so the mounted mode remounts with a fresh session. */
   runKey: number
   hasNext: boolean
@@ -35,6 +38,7 @@ export function CampaignRun({
   level,
   stage,
   progress,
+  result,
   runKey,
   hasNext,
   onQuit,
@@ -53,7 +57,17 @@ export function CampaignRun({
             Level {level.n} cleared
           </h2>
           <p className="mt-1.5 text-sm text-muted-foreground">{level.title}</p>
+          {result && <StarRow stars={result.stars} />}
         </div>
+        {result && result.lines.length > 0 && (
+          <div className="mt-5 w-full rounded-xl bg-secondary/40 px-4 py-3 ring-1 ring-border/60">
+            {result.lines.map((line) => (
+              <p key={line} className="stat-num py-0.5 text-sm text-foreground/90">
+                {line}
+              </p>
+            ))}
+          </div>
+        )}
         <div className="mt-8 flex w-full flex-col gap-2">
           {hasNext ? (
             <Button size="lg" className="w-full" onClick={onNext}>
@@ -65,6 +79,9 @@ export function CampaignRun({
               Campaign complete
             </div>
           )}
+          <Button variant="secondary" size="lg" className="w-full" onClick={onRetry}>
+            Retry
+          </Button>
           <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={onBackToList}>
             Back to campaign
           </Button>
@@ -128,6 +145,26 @@ export function CampaignRun({
       </div>
 
       <ModeMount level={level} runKey={runKey} onExit={onQuit} />
+    </div>
+  )
+}
+
+/** Staggered star reveal — earned stars pop in via `star-pop` (nth-child delays
+ *  live in index.css); unearned ones sit as muted outlines. */
+function StarRow({ stars }: { stars: 1 | 2 | 3 }) {
+  return (
+    <div className="mt-4 flex items-center gap-2" aria-label={`${stars} of 3 stars`}>
+      {([1, 2, 3] as const).map((n) => (
+        <Star
+          key={n}
+          aria-hidden
+          strokeWidth={1.6}
+          className={cn(
+            'size-9',
+            n <= stars ? 'star-pop fill-gold text-gold' : 'text-muted-foreground/35',
+          )}
+        />
+      ))}
     </div>
   )
 }
