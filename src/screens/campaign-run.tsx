@@ -147,7 +147,7 @@ function ModeMount({
       return (
         <Card key={runKey}>
           <CardContent className="py-2">
-            <DrillCardValues />
+            <DrillCardValues inCampaign />
           </CardContent>
         </Card>
       )
