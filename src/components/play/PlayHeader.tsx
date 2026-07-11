@@ -1,4 +1,4 @@
-import { Eye } from 'lucide-react'
+import { Eye, LogOut } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 
@@ -10,13 +10,16 @@ export interface PeekInfo {
 
 interface PlayHeaderProps {
   bankroll: number
-  round: number
+  hand: number
+  decks: number
+  decksLeft: number
   coachOn: boolean
   hintOn: boolean
   onToggleCoach: (v: boolean) => void
   onToggleHint: (v: boolean) => void
   onPeek: () => void
   peek: PeekInfo | null
+  onQuit?: () => void
 }
 
 function Toggle({
@@ -40,20 +43,28 @@ const fmt = (n: number) => (n < 0 ? `−${Math.abs(n)}` : `${n > 0 ? '+' : ''}${
 
 export function PlayHeader({
   bankroll,
-  round,
+  hand,
+  decks,
+  decksLeft,
   coachOn,
   hintOn,
   onToggleCoach,
   onToggleHint,
   onPeek,
   peek,
+  onQuit,
 }: PlayHeaderProps) {
   return (
     <div className="pt-5">
       <div className="flex items-start justify-between">
         <div>
           <h1 className="font-heading text-xl leading-none font-semibold">True Count</h1>
-          <div className="stat-num mt-1 text-xs text-muted-foreground">Round {round}</div>
+          <div className="mt-1.5 flex items-center gap-2">
+            <span className="stat-num text-xs text-muted-foreground">Hand {hand}</span>
+            <span className="stat-num rounded-full bg-secondary/50 px-2 py-0.5 text-[0.62rem] text-muted-foreground ring-1 ring-border/60">
+              {decks} deck{decks === 1 ? '' : 's'} · {decksLeft.toFixed(1)} left
+            </span>
+          </div>
         </div>
         <div className="text-right">
           <div className="text-[0.6rem] tracking-[0.15em] text-muted-foreground uppercase">
@@ -66,19 +77,31 @@ export function PlayHeader({
       </div>
 
       <div className="mt-3 flex items-center justify-between">
-        <button
-          type="button"
-          onClick={onPeek}
-          className={cn(
-            'flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[0.72rem] font-medium ring-1 transition',
-            peek
-              ? 'bg-gold/15 text-gold ring-gold/40'
-              : 'bg-secondary/60 text-muted-foreground ring-border hover:text-foreground',
+        <div className="flex items-center gap-2">
+          {onQuit && (
+            <button
+              type="button"
+              onClick={onQuit}
+              className="flex items-center gap-1.5 rounded-full bg-secondary/60 px-3 py-1.5 text-[0.72rem] font-medium text-muted-foreground ring-1 ring-border transition hover:text-foreground"
+            >
+              <LogOut className="size-3.5" />
+              Quit
+            </button>
           )}
-        >
-          <Eye className="size-3.5" />
-          Peek
-        </button>
+          <button
+            type="button"
+            onClick={onPeek}
+            className={cn(
+              'flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[0.72rem] font-medium ring-1 transition',
+              peek
+                ? 'bg-gold/15 text-gold ring-gold/40'
+                : 'bg-secondary/60 text-muted-foreground ring-border hover:text-foreground',
+            )}
+          >
+            <Eye className="size-3.5" />
+            Peek
+          </button>
+        </div>
         <div className="flex items-center gap-3">
           <Toggle label="Coach" checked={coachOn} onChange={onToggleCoach} />
           <Toggle label="Hint" checked={hintOn} onChange={onToggleHint} />

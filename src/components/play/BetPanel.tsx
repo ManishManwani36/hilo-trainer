@@ -1,6 +1,8 @@
-import { Coins } from 'lucide-react'
+import { Coins, Shuffle } from 'lucide-react'
 import { Stepper } from '@/components/Stepper'
 import { Button } from '@/components/ui/button'
+import type { DeckCount } from '@/lib/settings'
+import { DeckSelector } from './DeckSelector'
 
 interface BetPanelProps {
   betUnits: number
@@ -12,6 +14,10 @@ interface BetPanelProps {
   canDeal: boolean
   hintOn: boolean
   suggestedUnits: number
+  justShuffled: boolean
+  decks: DeckCount
+  onSelectDecks: (d: DeckCount) => void
+  showDeckSelector: boolean
 }
 
 export function BetPanel({
@@ -24,11 +30,22 @@ export function BetPanel({
   canDeal,
   hintOn,
   suggestedUnits,
+  justShuffled,
+  decks,
+  onSelectDecks,
+  showDeckSelector,
 }: BetPanelProps) {
   const wager = betUnits * unit
 
   return (
     <div className="animate-rise-in flex flex-col items-center rounded-3xl bg-card/60 px-5 py-6 ring-1 ring-border/60">
+      {justShuffled && (
+        <div className="animate-flash-in mb-4 flex items-center gap-1.5 rounded-full bg-gold/10 px-3 py-1.5 text-[0.72rem] text-gold ring-1 ring-gold/25">
+          <Shuffle className="size-3.5" />
+          New shoe — count resets to 0
+        </div>
+      )}
+
       <span className="text-[0.68rem] font-medium tracking-[0.15em] text-muted-foreground uppercase">
         Place your bet
       </span>
@@ -69,6 +86,8 @@ export function BetPanel({
           </Button>
         </div>
       )}
+
+      {showDeckSelector && <DeckSelector decks={decks} onSelect={onSelectDecks} />}
     </div>
   )
 }

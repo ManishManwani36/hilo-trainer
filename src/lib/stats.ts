@@ -56,19 +56,80 @@ export function defaultStats(): Stats {
   }
 }
 
+// ---- per-field validation (SPEC A6: schema-shape check on every read) ----
+// A blind spread over defaults lets a wrong-typed field (e.g. a stringified
+// number from external corruption) survive into arithmetic like `+= 1`. Every
+// numeric field is checked with Number.isFinite and falls back individually,
+// mirroring the per-field guards in settings.ts / campaign.ts.
+
+function num(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
+function numOrNull(value: unknown, fallback: number | null): number | null {
+  if (value === null) return null
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
+function mergeCardValues(base: CardValuesStats, raw: unknown): CardValuesStats {
+  if (raw === null || typeof raw !== 'object') return base
+  const p = raw as Partial<Record<keyof CardValuesStats, unknown>>
+  return {
+    attempts: num(p.attempts, base.attempts),
+    correct: num(p.correct, base.correct),
+    bestStreak: num(p.bestStreak, base.bestStreak),
+    totalResponseMs: num(p.totalResponseMs, base.totalResponseMs),
+  }
+}
+
+function mergeCountdown(base: CountdownStats, raw: unknown): CountdownStats {
+  if (raw === null || typeof raw !== 'object') return base
+  const p = raw as Partial<Record<keyof CountdownStats, unknown>>
+  return {
+    runs: num(p.runs, base.runs),
+    correct: num(p.correct, base.correct),
+    bestTimeMs: numOrNull(p.bestTimeMs, base.bestTimeMs),
+  }
+}
+
+function mergeTrueCount(base: TrueCountStats, raw: unknown): TrueCountStats {
+  if (raw === null || typeof raw !== 'object') return base
+  const p = raw as Partial<Record<keyof TrueCountStats, unknown>>
+  return {
+    attempts: num(p.attempts, base.attempts),
+    correct: num(p.correct, base.correct),
+    bestStreak: num(p.bestStreak, base.bestStreak),
+  }
+}
+
+function mergePlay(base: PlayStats, raw: unknown): PlayStats {
+  if (raw === null || typeof raw !== 'object') return base
+  const p = raw as Partial<Record<keyof PlayStats, unknown>>
+  return {
+    hands: num(p.hands, base.hands),
+    countChecks: num(p.countChecks, base.countChecks),
+    countChecksCorrect: num(p.countChecksCorrect, base.countChecksCorrect),
+    strategyDecisions: num(p.strategyDecisions, base.strategyDecisions),
+    strategyCorrect: num(p.strategyCorrect, base.strategyCorrect),
+    peeks: num(p.peeks, base.peeks),
+    bankrollDelta: num(p.bankrollDelta, base.bankrollDelta),
+  }
+}
+
 export function loadStats(): Stats {
   if (typeof localStorage === 'undefined') return defaultStats()
   try {
     const raw = localStorage.getItem(KEY)
     if (!raw) return defaultStats()
-    const parsed = JSON.parse(raw) as Partial<Stats>
-    // Merge over defaults so an older/partial payload never throws in the UI.
+    const parsed = JSON.parse(raw) as Partial<Record<keyof Stats, unknown>>
+    // Merge over defaults, field by field, so a corrupt/wrong-typed value
+    // never survives into a counter (SPEC A6 schema-shape check).
     const base = defaultStats()
     return {
-      cardValues: { ...base.cardValues, ...parsed.cardValues },
-      countdown: { ...base.countdown, ...parsed.countdown },
-      trueCount: { ...base.trueCount, ...parsed.trueCount },
-      play: { ...base.play, ...parsed.play },
+      cardValues: mergeCardValues(base.cardValues, parsed.cardValues),
+      countdown: mergeCountdown(base.countdown, parsed.countdown),
+      trueCount: mergeTrueCount(base.trueCount, parsed.trueCount),
+      play: mergePlay(base.play, parsed.play),
     }
   } catch {
     return defaultStats()

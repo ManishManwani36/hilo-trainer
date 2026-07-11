@@ -137,6 +137,55 @@ describe('stats', () => {
       expect(loaded.play.peeks).toBe(0)
       expect(loaded.play.bankrollDelta).toBe(0)
     })
+
+    it('falls back to defaults for a wrong-typed numeric field instead of letting it through', () => {
+      // e.g. external corruption, a browser extension, or manual edit turns a
+      // number into a string — must not survive into arithmetic like `+= 1`.
+      const corrupt = {
+        cardValues: { attempts: '5', correct: 3, bestStreak: 2, totalResponseMs: 900 },
+      }
+      mockStorage.setItem(KEY, JSON.stringify(corrupt))
+
+      const loaded = loadStats()
+
+      expect(loaded.cardValues.attempts).toBe(0) // bad type -> default, not "5"
+      expect(loaded.cardValues.correct).toBe(3) // well-typed sibling fields still load
+      expect(loaded.cardValues.bestStreak).toBe(2)
+      expect(loaded.cardValues.totalResponseMs).toBe(900)
+    })
+
+    it('drops a non-finite numeric field (e.g. an overflowed literal parsing to Infinity)', () => {
+      // JSON.stringify collapses Infinity/NaN to null, so this is written as a
+      // raw string — JSON.parse('1e999') legitimately yields Infinity, which is
+      // exactly the kind of manually-edited-storage corruption A6 guards against.
+      mockStorage.setItem(KEY, '{"countdown":{"runs":5,"correct":1e999,"bestTimeMs":8000}}')
+
+      const loaded = loadStats()
+
+      expect(loaded.countdown.runs).toBe(5)
+      expect(loaded.countdown.correct).toBe(0) // Infinity is not finite -> default
+      expect(loaded.countdown.bestTimeMs).toBe(8000)
+    })
+
+    it('preserves a legitimate null bestTimeMs (no runs yet) rather than defaulting it away', () => {
+      const partial = {
+        countdown: { runs: 0, correct: 0, bestTimeMs: null },
+      }
+      mockStorage.setItem(KEY, JSON.stringify(partial))
+
+      const loaded = loadStats()
+
+      expect(loaded.countdown.bestTimeMs).toBeNull()
+    })
+
+    it('ignores a non-object nested field entirely, keeping the whole sub-stat at defaults', () => {
+      const corrupt = { play: 'not an object' }
+      mockStorage.setItem(KEY, JSON.stringify(corrupt))
+
+      const loaded = loadStats()
+
+      expect(loaded.play).toEqual(defaultStats().play)
+    })
   })
 
   describe('saveStats', () => {

@@ -1,12 +1,13 @@
 import type { LucideIcon } from 'lucide-react'
-import { Spade, Layers, GraduationCap, Gauge } from 'lucide-react'
+import { Spade, Layers, Flag, GraduationCap, Gauge } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-export type TabKey = 'play' | 'drills' | 'learn' | 'stats'
+export type TabKey = 'play' | 'drills' | 'campaign' | 'learn' | 'stats'
 
 const TABS: { key: TabKey; label: string; icon: LucideIcon }[] = [
   { key: 'play', label: 'Play', icon: Spade },
   { key: 'drills', label: 'Drills', icon: Layers },
+  { key: 'campaign', label: 'Campaign', icon: Flag },
   { key: 'learn', label: 'Learn', icon: GraduationCap },
   { key: 'stats', label: 'Stats', icon: Gauge },
 ]
@@ -20,7 +21,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40" aria-label="Primary">
       <div
-        className="mx-auto grid max-w-md grid-cols-4 border-t border-border/80 bg-background/85 backdrop-blur-xl sm:border-x sm:border-border/50"
+        className="mx-auto grid max-w-md grid-cols-5 border-t border-border/80 bg-background/85 backdrop-blur-xl sm:border-x sm:border-border/50"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
         {TABS.map(({ key, label, icon: Icon }) => {

@@ -3,6 +3,7 @@ import { RotateCcw } from 'lucide-react'
 import type { Card } from '@/lib/cards'
 import { buildDeck, shuffle } from '@/lib/cards'
 import { hiloValue } from '@/lib/hilo'
+import { emit } from '@/lib/events'
 import { PlayingCard } from '@/components/PlayingCard'
 import { Button } from '@/components/ui/button'
 import { updateStats, pct } from '@/lib/stats'
@@ -21,7 +22,14 @@ interface Session {
   totalRt: number
 }
 
-export function DrillCardValues() {
+interface DrillCardValuesProps {
+  /** True when mounted inside a campaign run — hides "Reset session" since campaign
+   *  progress is tracked by the evaluator (off the training-event stream), not this
+   *  component's local session state, and the two would desync if reset mid-attempt. */
+  inCampaign?: boolean
+}
+
+export function DrillCardValues({ inCampaign = false }: DrillCardValuesProps = {}) {
   const [queue, setQueue] = useState<Card[]>(() => shuffle(buildDeck()))
   const [i, setI] = useState(0)
   const [shownAt, setShownAt] = useState(() => performance.now())
@@ -46,6 +54,7 @@ export function DrillCardValues() {
       totalRt: s.totalRt + rt,
     }))
     setFeedback({ choice, correct })
+    emit({ type: 'cardValueAnswer', correct, ms: Math.round(rt) })
     updateStats((s) => {
       s.cardValues.attempts += 1
       if (correct) s.cardValues.correct += 1
@@ -133,10 +142,12 @@ export function DrillCardValues() {
         <SessionStat label="Seen" value={String(session.attempts)} />
       </div>
 
-      <Button variant="ghost" size="sm" className="mt-4 text-muted-foreground" onClick={resetSession}>
-        <RotateCcw className="size-3.5" />
-        Reset session
-      </Button>
+      {!inCampaign && (
+        <Button variant="ghost" size="sm" className="mt-4 text-muted-foreground" onClick={resetSession}>
+          <RotateCcw className="size-3.5" />
+          Reset session
+        </Button>
+      )}
     </div>
   )
 }

@@ -5,7 +5,9 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  // GitHub Pages serves from /hilo-trainer/; dev stays at root.
+  base: mode === 'production' ? '/hilo-trainer/' : '/',
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
@@ -15,4 +17,4 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
   },
-})
+}))

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { ScreenHeader } from '@/components/ScreenHeader'
 import { StatTile } from '@/components/StatTile'
@@ -41,9 +41,19 @@ function SectionTitle({ children }: { children: string }) {
   )
 }
 
-export function StatsScreen() {
+/**
+ * `active` = is Stats the visible tab. App keeps every tab mounted (see App.tsx), and
+ * the other screens write to localStorage as the user trains, so a boot-time snapshot
+ * would go stale the moment a drill or hand is played on another tab. Re-read whenever
+ * Stats becomes active (mirrors how CampaignScreen already takes `active`).
+ */
+export function StatsScreen({ active }: { active: boolean }) {
   const [stats, setStats] = useState<Stats>(() => loadStats())
   const [confirmOpen, setConfirmOpen] = useState(false)
+
+  useEffect(() => {
+    if (active) setStats(loadStats())
+  }, [active])
 
   const cv = stats.cardValues
   const cd = stats.countdown

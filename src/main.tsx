@@ -11,3 +11,13 @@ createRoot(document.getElementById('root')!).render(
     </ThemeProvider>
   </StrictMode>,
 )
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {})
+  })
+}
+
+// Best-effort durability: granted automatically for installed home-screen apps on iOS,
+// and shields localStorage from eviction heuristics elsewhere.
+navigator.storage?.persist?.().catch(() => {})

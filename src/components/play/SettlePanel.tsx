@@ -11,7 +11,7 @@ export function SettlePanel({ state, onNext }: { state: GameState; onNext: () =>
     <div className="animate-rise-in flex flex-col items-center gap-3">
       <div className="text-center">
         <span className="text-[0.68rem] tracking-[0.15em] text-muted-foreground uppercase">
-          Round result
+          Hand result
         </span>
         <div className={`stat-num text-2xl font-semibold ${tone}`}>{netLabel} chips</div>
       </div>
@@ -19,12 +19,12 @@ export function SettlePanel({ state, onNext }: { state: GameState; onNext: () =>
       {state.needsShuffle && (
         <div className="flex items-center gap-1.5 text-[0.72rem] text-muted-foreground">
           <Shuffle className="size-3.5" />
-          Cut card reached — shoe reshuffles next round
+          Cut card out — new shoe next hand
         </div>
       )}
 
       <Button className="w-full" size="lg" onClick={onNext}>
-        Next round
+        Next hand
       </Button>
     </div>
   )
