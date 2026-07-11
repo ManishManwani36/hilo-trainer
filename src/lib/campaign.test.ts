@@ -5,6 +5,8 @@ import {
   createEvaluator,
   loadCampaign,
   completeLevel,
+  recordStars,
+  bestStars,
   type Level,
 } from './campaign.ts'
 
@@ -555,5 +557,429 @@ describe('campaign persistence', () => {
       },
     })
     expect(() => completeLevel('boss')).not.toThrow()
+  })
+})
+
+// ==========================================================================
+// Star ratings (SPEC B7) — result() per evaluator, at every star boundary
+// ==========================================================================
+
+// Star-stream builders: N followed / N off-book decisions, N correct checks.
+const decisions = (followed: number, off: number): TrainingEvent[] => [
+  ...Array.from({ length: followed }, () => decision(true)),
+  ...Array.from({ length: off }, () => decision(false)),
+]
+const checks = (n: number) => Array.from({ length: n }, () => check(true))
+
+describe('values-20 stars', () => {
+  it('result() is null while active', () => {
+    const ev = feed('values-20', Array.from({ length: 19 }, () => cv(true)))
+    expect(ev.result()).toBeNull()
+  })
+
+  it('result() is null when failed', () => {
+    const stream = [...Array.from({ length: 17 }, () => cv(true)), cv(false), cv(false), cv(false)]
+    expect(feed('values-20', stream).result()).toBeNull()
+  })
+
+  it('1★ at exactly the pass bar (18/20 · 90%)', () => {
+    const stream = [...Array.from({ length: 18 }, () => cv(true)), cv(false), cv(false)]
+    expect(feed('values-20', stream).result()).toEqual({
+      stars: 1,
+      lines: ['Accuracy 18/20 · 90%'],
+    })
+  })
+
+  it('2★ at 19/20 (95% boundary inclusive)', () => {
+    const stream = [...Array.from({ length: 19 }, () => cv(true)), cv(false)]
+    expect(feed('values-20', stream).result()).toEqual({
+      stars: 2,
+      lines: ['Accuracy 19/20 · 95%'],
+    })
+  })
+
+  it('3★ at a perfect 20/20', () => {
+    const ev = feed('values-20', Array.from({ length: 20 }, () => cv(true)))
+    expect(ev.result()).toEqual({ stars: 3, lines: ['Accuracy 20/20 · 100%'] })
+  })
+
+  it('reset clears the result', () => {
+    const ev = feed('values-20', Array.from({ length: 20 }, () => cv(true)))
+    expect(ev.result()?.stars).toBe(3)
+    ev.reset()
+    expect(ev.result()).toBeNull()
+  })
+})
+
+describe('values-speed stars', () => {
+  it('1★: pass bar only (27/30 · avg 1.4s)', () => {
+    const stream = [
+      ...Array.from({ length: 27 }, () => cv(true, 1400)),
+      ...Array.from({ length: 3 }, () => cv(false, 1400)),
+    ]
+    expect(feed('values-speed', stream).result()).toEqual({
+      stars: 1,
+      lines: ['Accuracy 27/30 · 90%', 'Avg speed 1.4s'],
+    })
+  })
+
+  it('2★: 29/30 at avg exactly 1.2s (boundary inclusive)', () => {
+    const stream = [...Array.from({ length: 29 }, () => cv(true, 1200)), cv(false, 1200)]
+    expect(feed('values-speed', stream).result()).toEqual({
+      stars: 2,
+      lines: ['Accuracy 29/30 · 97%', 'Avg speed 1.2s'],
+    })
+  })
+
+  it('3★: 30/30 at avg 1.0s (boundary inclusive)', () => {
+    const ev = feed('values-speed', Array.from({ length: 30 }, () => cv(true, 1000)))
+    expect(ev.result()).toEqual({
+      stars: 3,
+      lines: ['Accuracy 30/30 · 100%', 'Avg speed 1.0s'],
+    })
+  })
+
+  it('3★ needs BOTH bars: perfect accuracy at 1.2s avg is 2★, not 3★', () => {
+    const ev = feed('values-speed', Array.from({ length: 30 }, () => cv(true, 1200)))
+    expect(ev.result()?.stars).toBe(2)
+  })
+
+  it('3★ needs BOTH bars: 29/30 at 1.0s avg is still 2★', () => {
+    const stream = [...Array.from({ length: 29 }, () => cv(true, 1000)), cv(false, 1000)]
+    expect(feed('values-speed', stream).result()?.stars).toBe(2)
+  })
+})
+
+describe.each([
+  { id: 'countdown-tap', one: 150, two: 119, three: 89, twoEdge: 120, threeEdge: 90 },
+  { id: 'countdown-90', one: 88, two: 74, three: 59, twoEdge: 75, threeEdge: 60 },
+  { id: 'countdown-60', one: 58, two: 49, three: 39, twoEdge: 50, threeEdge: 40 },
+])('$id stars', ({ id, one, two, three, twoEdge, threeEdge }) => {
+  it(`1★ on a correct ${one}s finish`, () => {
+    expect(feed(id, [cd(true, one)]).result()).toEqual({ stars: 1, lines: [`Time ${one}s`] })
+  })
+
+  it(`2★ at ${two}s`, () => {
+    expect(feed(id, [cd(true, two)]).result()?.stars).toBe(2)
+  })
+
+  it(`2★ exactly at the ${twoEdge}s boundary (inclusive)`, () => {
+    expect(feed(id, [cd(true, twoEdge)]).result()?.stars).toBe(2)
+  })
+
+  it(`3★ at ${three}s`, () => {
+    expect(feed(id, [cd(true, three)]).result()?.stars).toBe(3)
+  })
+
+  it(`3★ exactly at the ${threeEdge}s boundary (inclusive)`, () => {
+    expect(feed(id, [cd(true, threeEdge)]).result()?.stars).toBe(3)
+  })
+
+  it('result() is null while counting and after a miscount', () => {
+    const ev = createEvaluator(level(id))
+    expect(ev.result()).toBeNull()
+    ev.onEvent(cd(false, 10))
+    expect(ev.result()).toBeNull()
+  })
+})
+
+describe('tc-10 stars', () => {
+  const run = (n: number) => Array.from({ length: n }, () => tc(true))
+
+  it('3★ on a clean 10', () => {
+    expect(feed('tc-10', run(10)).result()).toEqual({
+      stars: 3,
+      lines: ['Streak 10 in a row', 'Misses 0'],
+    })
+  })
+
+  it('2★ with exactly 2 misses along the way (boundary inclusive)', () => {
+    const ev = feed('tc-10', [tc(false), ...run(4), tc(false), ...run(10)])
+    expect(ev.result()).toEqual({
+      stars: 2,
+      lines: ['Streak 10 in a row', 'Misses 2'],
+    })
+  })
+
+  it('1★ with 3 misses before the streak lands', () => {
+    const ev = feed('tc-10', [tc(false), tc(false), tc(false), ...run(10)])
+    expect(ev.result()?.stars).toBe(1)
+  })
+
+  it('reset clears the miss count — a clean run after reset is 3★', () => {
+    const ev = feed('tc-10', [tc(false), tc(false), tc(false)])
+    ev.reset()
+    for (const e of run(10)) ev.onEvent(e)
+    expect(ev.result()?.stars).toBe(3)
+  })
+
+  it('result() is null while the streak is still building', () => {
+    expect(feed('tc-10', run(9)).result()).toBeNull()
+  })
+})
+
+describe('play-1-deck stars', () => {
+  it('1★: 3 checks at 85% book', () => {
+    const ev = feed('play-1-deck', [...decisions(17, 3), ...checks(3)])
+    expect(ev.result()).toEqual({
+      stars: 1,
+      lines: ['Count checks 3/3', 'Book 85%'],
+    })
+  })
+
+  it('2★: 3 checks at 92% book', () => {
+    const ev = feed('play-1-deck', [...decisions(11, 1), ...checks(3)])
+    expect(ev.result()).toEqual({
+      stars: 2,
+      lines: ['Count checks 3/3', 'Book 92%'],
+    })
+  })
+
+  it('2★ exactly at the 90% boundary (inclusive)', () => {
+    const ev = feed('play-1-deck', [...decisions(18, 2), ...checks(3)])
+    expect(ev.result()?.stars).toBe(2)
+  })
+
+  it('3★: 3 checks at 100% book', () => {
+    const ev = feed('play-1-deck', [...decisions(12, 0), ...checks(3)])
+    expect(ev.result()).toEqual({
+      stars: 3,
+      lines: ['Count checks 3/3', 'Book 100%'],
+    })
+  })
+
+  it('no strategy decisions at all → book vacuously perfect (3★, "—" line)', () => {
+    const ev = feed('play-1-deck', checks(3))
+    expect(ev.result()).toEqual({
+      stars: 3,
+      lines: ['Count checks 3/3', 'Book —'],
+    })
+  })
+
+  it('result() is null while active and after a peek-fail', () => {
+    const ev = feed('play-1-deck', checks(2))
+    expect(ev.result()).toBeNull()
+    ev.onEvent(peek())
+    expect(ev.result()).toBeNull()
+  })
+})
+
+describe('play-6-deck stars', () => {
+  it('1★: 5 checks at 92% book', () => {
+    const ev = feed('play-6-deck', [...decisions(23, 2), ...checks(5)])
+    expect(ev.result()).toEqual({
+      stars: 1,
+      lines: ['Count checks 5/5', 'Book 92%'],
+    })
+  })
+
+  it('2★: 5 checks at 96% book', () => {
+    const ev = feed('play-6-deck', [...decisions(24, 1), ...checks(5)])
+    expect(ev.result()?.stars).toBe(2)
+  })
+
+  it('2★ exactly at the 95% boundary (inclusive)', () => {
+    const ev = feed('play-6-deck', [...decisions(19, 1), ...checks(5)])
+    expect(ev.result()?.stars).toBe(2)
+  })
+
+  it('3★: 5 checks at 100% book', () => {
+    const ev = feed('play-6-deck', [...decisions(20, 0), ...checks(5)])
+    expect(ev.result()).toEqual({
+      stars: 3,
+      lines: ['Count checks 5/5', 'Book 100%'],
+    })
+  })
+})
+
+describe('play-strategy stars', () => {
+  function cleanHands(n: number): TrainingEvent[] {
+    const stream: TrainingEvent[] = []
+    for (let i = 0; i < n; i++) stream.push(decision(true), settle(2))
+    return stream
+  }
+
+  it('1★: passes even with a peek — peeking caps stars, never fails this level', () => {
+    const ev = feed('play-strategy', [peek(), ...cleanHands(10)])
+    expect(ev.status().state).toBe('passed')
+    expect(ev.result()).toEqual({
+      stars: 1,
+      lines: ['Hands 10/10', 'Peeks 1', 'Count checks —'],
+    })
+  })
+
+  it('2★: no peeks but a missed count check', () => {
+    const ev = feed('play-strategy', [...cleanHands(5), check(false), check(true), ...cleanHands(5)])
+    expect(ev.result()).toEqual({
+      stars: 2,
+      lines: ['Hands 10/10', 'Peeks 0', 'Count checks 1/2'],
+    })
+  })
+
+  it('3★: no peeks and every count check correct', () => {
+    const ev = feed('play-strategy', [...cleanHands(5), check(true), ...cleanHands(5)])
+    expect(ev.result()).toEqual({
+      stars: 3,
+      lines: ['Hands 10/10', 'Peeks 0', 'Count checks 1/1'],
+    })
+  })
+
+  it('3★ with zero count checks (vacuously all correct)', () => {
+    expect(feed('play-strategy', cleanHands(10)).result()?.stars).toBe(3)
+  })
+
+  it('result() is null after an off-book fail', () => {
+    expect(feed('play-strategy', [decision(false)]).result()).toBeNull()
+  })
+})
+
+describe('boss stars', () => {
+  // Two decisions per hand → 40 decisions over 20 hands, so a 2-error run can
+  // still clear the 95% pass floor. Off-book positions are decision indices.
+  function bossRun(offBookAt: number[] = []): TrainingEvent[] {
+    const stream: TrainingEvent[] = []
+    let d = 0
+    for (let i = 0; i < 20; i++) {
+      stream.push(decision(!offBookAt.includes(d++)))
+      stream.push(decision(!offBookAt.includes(d++)))
+      if (i % 3 === 2) stream.push(check(true))
+      stream.push(settle(6))
+    }
+    return stream
+  }
+
+  it('3★: zero book errors', () => {
+    const ev = feed('boss', bossRun())
+    expect(ev.result()).toEqual({
+      stars: 3,
+      lines: ['Hands 20/20', 'Book 40/40 · 100%'],
+    })
+  })
+
+  it('2★: exactly 1 book error (boundary inclusive)', () => {
+    const ev = feed('boss', bossRun([7]))
+    expect(ev.result()).toEqual({
+      stars: 2,
+      lines: ['Hands 20/20', 'Book 39/40 · 98%'],
+    })
+  })
+
+  it('1★: 2 book errors at exactly the 95% pass floor (38/40)', () => {
+    const ev = feed('boss', bossRun([7, 21]))
+    expect(ev.status().state).toBe('passed')
+    expect(ev.result()).toEqual({
+      stars: 1,
+      lines: ['Hands 20/20', 'Book 38/40 · 95%'],
+    })
+  })
+
+  it('result() is null on the existing 2-errors-in-20 fail', () => {
+    // One decision per hand, two off-book → 90% book → failed (existing rule).
+    const stream: TrainingEvent[] = []
+    for (let i = 0; i < 20; i++) {
+      stream.push(decision(i !== 4 && i !== 11))
+      if (i % 3 === 2) stream.push(check(true))
+      stream.push(settle(6))
+    }
+    const ev = feed('boss', stream)
+    expect(ev.status().state).toBe('failed')
+    expect(ev.result()).toBeNull()
+  })
+})
+
+describe('createEvaluator result()', () => {
+  it('inert evaluator never yields a result', () => {
+    const ev = createEvaluator({ id: 'nope', n: 99, title: 'x', brief: 'x', mode: 'play', goal: 'x' })
+    ev.onEvent(cd(true, 10))
+    expect(ev.result()).toBeNull()
+  })
+})
+
+// ==========================================================================
+// Star persistence (SPEC B7) — recordStars / bestStars on the v1 key
+// ==========================================================================
+
+describe('star persistence (recordStars / bestStars)', () => {
+  let mock: ReturnType<typeof createMockStorage>
+
+  beforeEach(() => {
+    mock = createMockStorage()
+    installStorage(mock)
+  })
+
+  it('bestStars is 0 for an unknown / never-starred id', () => {
+    expect(bestStars('values-20')).toBe(0)
+  })
+
+  it('recordStars persists and bestStars reads back', () => {
+    recordStars('values-20', 2)
+    expect(bestStars('values-20')).toBe(2)
+    expect(JSON.parse(mock.store[KEY]).stars).toEqual({ 'values-20': 2 })
+  })
+
+  it('max-merge: stars only ever improve (3 then 1 stays 3)', () => {
+    recordStars('boss', 3)
+    recordStars('boss', 1)
+    expect(bestStars('boss')).toBe(3)
+  })
+
+  it('max-merge: an improvement overwrites (1 then 3 → 3)', () => {
+    recordStars('tc-10', 1)
+    recordStars('tc-10', 3)
+    expect(bestStars('tc-10')).toBe(3)
+  })
+
+  it('legacy {completed:[…]} without stars loads fine — grandfathered levels read 0', () => {
+    mock.setItem(KEY, JSON.stringify({ completed: ['values-20', 'boss'] }))
+    expect(loadCampaign().completed).toEqual(['values-20', 'boss'])
+    expect(bestStars('values-20')).toBe(0)
+  })
+
+  it('recordStars preserves the completed list', () => {
+    completeLevel('values-20')
+    recordStars('values-20', 2)
+    expect(loadCampaign().completed).toEqual(['values-20'])
+    expect(bestStars('values-20')).toBe(2)
+  })
+
+  it('completeLevel preserves stored stars', () => {
+    recordStars('values-20', 3)
+    completeLevel('values-speed')
+    expect(bestStars('values-20')).toBe(3)
+  })
+
+  it('loadCampaign drops corrupt star entries (non-integers, out of range)', () => {
+    mock.setItem(KEY, JSON.stringify({ completed: [], stars: { a: 2, b: 99, c: 'x', d: 0 } }))
+    expect(loadCampaign().stars).toEqual({ a: 2 })
+    expect(bestStars('b')).toBe(0)
+  })
+
+  it('loadCampaign survives stars being a non-object', () => {
+    mock.setItem(KEY, JSON.stringify({ completed: ['boss'], stars: 'nope' }))
+    expect(loadCampaign().completed).toEqual(['boss'])
+    expect(bestStars('boss')).toBe(0)
+  })
+
+  it('recordStars ignores out-of-range and fractional values', () => {
+    recordStars('values-20', 0)
+    recordStars('values-20', 5)
+    recordStars('values-20', 2.5)
+    expect(bestStars('values-20')).toBe(0)
+    expect(mock.store[KEY]).toBeUndefined()
+  })
+
+  it('recordStars is a silent no-op when storage is unavailable', () => {
+    installStorage(undefined)
+    expect(() => recordStars('boss', 3)).not.toThrow()
+  })
+
+  it('recordStars swallows setItem quota errors', () => {
+    installStorage({
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('QuotaExceededError')
+      },
+    })
+    expect(() => recordStars('boss', 3)).not.toThrow()
   })
 })
