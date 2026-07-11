@@ -30,7 +30,7 @@ function App() {
   const showSuggestion = tab === 'play' && !tutorialDone && !suggestionDismissed
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-4 sm:border-x sm:border-border/50">
+    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-4 pt-[env(safe-area-inset-top)] sm:border-x sm:border-border/50">
       <main className="flex-1 pb-24">
         {showSuggestion && (
           <TutorialSuggestionCard
@@ -56,7 +56,7 @@ function App() {
       </main>
 
       <TabBar active={tab} onChange={setTab} />
-      <Toaster position="top-center" offset={16} />
+      <Toaster position="top-center" offset="calc(env(safe-area-inset-top) + 16px)" />
 
       {showTutorial && (
         <TutorialFlow
