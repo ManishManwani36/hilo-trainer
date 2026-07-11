@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Dialog as DialogPrimitive, VisuallyHidden } from 'radix-ui'
+import { createPortal } from 'react-dom'
 import { Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -67,25 +67,18 @@ export function DailyScreen({ onExit }: { onExit(): void }) {
     }
   }, [tracker, freezesAtStart])
 
-  return (
-    <DialogPrimitive.Root
-      open
-      onOpenChange={(open) => {
-        if (!open) onExit()
-      }}
+  // NOT a radix Dialog: play's count-check dialog mounts inside this screen,
+  // and nesting a modal dialog inside a modal dialog stacks two scrims, two
+  // focus traps, and two body pointer-events locks for no benefit — this is
+  // a screen, not a dialog. Campaign-run renders in-tab for the same reason;
+  // we render as a plain full-screen portal. Quit is the close affordance.
+  return createPortal(
+    <div
+      role="region"
+      aria-label="Daily session"
+      className="felt-overlay fixed inset-0 z-50 flex flex-col pt-[var(--safe-area-top)] outline-none"
     >
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Content className="felt-overlay fixed inset-0 z-50 flex flex-col pt-[var(--safe-area-top)] outline-none">
-          <VisuallyHidden.Root asChild>
-            <DialogPrimitive.Title>Daily session</DialogPrimitive.Title>
-          </VisuallyHidden.Root>
-          <VisuallyHidden.Root asChild>
-            <DialogPrimitive.Description>
-              Three quick segments: card values, true count, then table time.
-            </DialogPrimitive.Description>
-          </VisuallyHidden.Root>
-
-          <div className="mx-auto flex w-full max-w-md flex-1 flex-col overflow-hidden px-4">
+      <div className="mx-auto flex w-full max-w-md flex-1 flex-col overflow-hidden px-4">
             {recap ? (
               <main className="flex-1 overflow-y-auto py-3 pb-[max(1rem,var(--safe-area-bottom))]">
                 <RecapCard recap={recap} onDone={onExit} />
@@ -133,10 +126,9 @@ export function DailyScreen({ onExit }: { onExit(): void }) {
                 </main>
               </>
             )}
-          </div>
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+      </div>
+    </div>,
+    document.body,
   )
 }
 
