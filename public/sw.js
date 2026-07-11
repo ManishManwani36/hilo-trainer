@@ -3,12 +3,14 @@
 // Install precaches the shell plus every asset index.html (and its CSS, for fonts)
 // references, so the app works offline from the very first visit.
 // ponytail: no workbox; if precache manifests or update UX ever matter, switch to vite-plugin-pwa.
-const CACHE = 'truecount-v3'
+const CACHE = 'truecount-v4'
+// Scope-relative root ('/' locally, '/hilo-trainer/' on GitHub Pages).
+const ROOT = new URL(self.registration.scope).pathname
 
 async function precache() {
   const cache = await caches.open(CACHE)
-  await cache.add('/')
-  const html = await (await cache.match('/')).text()
+  await cache.add(ROOT)
+  const html = await (await cache.match(ROOT)).text()
   const assets = [...html.matchAll(/(?:src|href)="(\/[^"]+)"/g)]
     .map((m) => m[1])
     .filter((u) => !u.startsWith('//'))
@@ -46,10 +48,10 @@ self.addEventListener('fetch', (event) => {
       fetch(req)
         .then((res) => {
           const copy = res.clone()
-          caches.open(CACHE).then((c) => c.put('/', copy))
+          caches.open(CACHE).then((c) => c.put(ROOT, copy))
           return res
         })
-        .catch(() => caches.match('/')),
+        .catch(() => caches.match(ROOT, { ignoreVary: true })),
     )
     return
   }
