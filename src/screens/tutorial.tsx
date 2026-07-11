@@ -83,7 +83,7 @@ export function TutorialFlow({
     >
       <DialogPrimitive.Portal>
         <DialogPrimitive.Content
-          className="fixed inset-0 z-50 flex flex-col outline-none"
+          className="fixed inset-0 z-50 flex flex-col pt-[env(safe-area-inset-top)] outline-none"
           style={feltBackground}
         >
           <VisuallyHidden.Root asChild>
