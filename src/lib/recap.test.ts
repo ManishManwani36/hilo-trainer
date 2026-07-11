@@ -36,6 +36,7 @@ function snapshot(overrides: Partial<RewardsState> = {}): RewardsState {
     dailyHistory: [],
     pbs: { countdownBestSeconds: null, cardValueBestAvgMs: null },
     seenRanks: [],
+    lastDailyComplete: null,
     ...overrides,
   }
 }

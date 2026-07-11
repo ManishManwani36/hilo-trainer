@@ -380,6 +380,7 @@ export interface RewardsState {
   dailyHistory: DailyEntry[]        // rolling 30, newest last — recap baseline source
   pbs: { countdownBestSeconds: number | null; cardValueBestAvgMs: number | null }
   seenRanks: string[]               // rank-up celebration fires once per rank
+  lastDailyComplete: string | null  // 'YYYY-MM-DD' local — gates the daily bonus to once per day (B1.4)
 }
 export interface DailyEntry {
   date: string                      // 'YYYY-MM-DD' local
@@ -390,13 +391,14 @@ export interface DailyEntry {
 }
 export function loadRewards(): RewardsState
 export function startRewards(): () => void      // subscribe to events; returns teardown
-export function completeDaily(): void           // DailyScreen calls at recipe end (+20 XP, ticks day)
+export function completeDaily(): void           // DailyScreen calls at recipe end (+20 XP + T2 first completion per day, ticks day)
+export function recordCardValueAvg(avgMs: number): void // Daily warm-up avg → min-merged into pbs.cardValueBestAvgMs (B6 baseline)
 export function levelPassed(id: string, r: { stars: 1 | 2 | 3; prevStars: 0 | 1 | 2 | 3; firstPass: boolean }): void
 export function subscribeCelebrations(fn: (c: Celebration) => void): () => void
 export function subscribeChanges(fn: () => void): () => void   // any state change (React binding)
 export function getSnapshot(): RewardsState                    // stable ref between changes (for useSyncExternalStore)
 export interface Celebration { tier: 1 | 2 | 3; title: string; detail?: string; flavor: number }
-export function rankFor(xp: number): { name: string; n: number; nextAt: number | null }
+export function rankFor(xp: number): { name: string; n: number; at: number; nextAt: number | null }
 ```
 
 Event payload extension (additive; only the play emitter changes):
@@ -453,7 +455,11 @@ reusing the SAME drill/play components the campaign already mounts:
   untouched); the standard every-3rd-hand count check lands on hand 3 — no special
   plumbing.
 
-Finish → `completeDaily()` → recap card (B6) + celebration. Quit mid-way = no tick, no
+Finish → `completeDaily()` → recap card (B6) + celebration. The +20 bonus and the T2
+pay on the first completion per calendar day only (`lastDailyComplete`) — the Daily is
+re-enterable, and segments advance on attempts, so an ungated bonus would be XP for
+volume without correctness (B1.4; mirrors B7's replay rule — per-event XP from real
+correct answers still pays on repeats). Quit mid-way = no tick, no
 partial XP beyond what individual correct answers already earned.
 
 **Day credit (hybrid):** the calendar day ticks on ANY of: daily session completed ·

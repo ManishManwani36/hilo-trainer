@@ -1,32 +1,21 @@
 // Reward engine (SPEC Addendum B2–B6) — honest gamification over the training
 // event stream. Pure TS, observer-only per B1: it subscribes to events.ts,
 // computes XP / streak / celebration tiers, and persists to localStorage
-// `truecount:rewards:v1` (A6 rules). No game imports — nothing in this module
-// can reach the deck, the shuffle, or an outcome.
+// `truecount:rewards:v1` (A6 rules, see rewards-store.ts). No game imports —
+// nothing in this module can reach the deck, the shuffle, or an outcome.
 
 import { subscribe, type TrainingEvent } from './events.ts'
+import {
+  HISTORY_MAX,
+  emptyByCategory,
+  readState,
+  persistState,
+  type Category,
+  type DailyEntry,
+  type RewardsState,
+} from './rewards-store.ts'
 
-// ---- Contract types (SPEC B2) ---------------------------------------------
-
-export interface RewardsState {
-  xp: number
-  streak: { current: number; best: number; freezes: number; lastTick: string | null } // 'YYYY-MM-DD' local
-  dailyHistory: DailyEntry[] // rolling 30, newest last
-  pbs: { countdownBestSeconds: number | null; cardValueBestAvgMs: number | null }
-  seenRanks: string[]
-}
-
-export interface DailyEntry {
-  date: string
-  attempts: number
-  correct: number
-  xp: number
-  byCategory: Record<
-    'cardValues' | 'trueCount' | 'countChecks' | 'strategy',
-    { attempts: number; correct: number }
-  >
-  bestMoment: string | null
-}
+export type { DailyEntry, RewardsState } from './rewards-store.ts'
 
 export interface Celebration {
   tier: 1 | 2 | 3
@@ -43,15 +32,10 @@ type CountCheckEvent = Extract<TrainingEvent, { type: 'countCheck' }> & {
   trueCount?: number
 }
 
-const KEY = 'truecount:rewards:v1'
-const HISTORY_MAX = 30
 const FREEZE_CAP = 2
 const DAY_TICK_ATTEMPTS = 30
 const STREAK_MILESTONES = [7, 30, 100]
 const DRILL_STREAK_MILESTONES = [10, 25, 50]
-
-const CATEGORIES = ['cardValues', 'trueCount', 'countChecks', 'strategy'] as const
-type Category = (typeof CATEGORIES)[number]
 
 // ---- Date math -------------------------------------------------------------
 
@@ -68,106 +52,6 @@ function daysBetween(a: string, b: string): number {
     return Date.UTC(y, m - 1, d)
   }
   return Math.round((utc(b) - utc(a)) / 86_400_000)
-}
-
-// ---- Defaults + persistence (SPEC A6) --------------------------------------
-
-function emptyByCategory(): DailyEntry['byCategory'] {
-  return {
-    cardValues: { attempts: 0, correct: 0 },
-    trueCount: { attempts: 0, correct: 0 },
-    countChecks: { attempts: 0, correct: 0 },
-    strategy: { attempts: 0, correct: 0 },
-  }
-}
-
-function defaultState(): RewardsState {
-  return {
-    xp: 0,
-    streak: { current: 0, best: 0, freezes: 0, lastTick: null },
-    dailyHistory: [],
-    pbs: { countdownBestSeconds: null, cardValueBestAvgMs: null },
-    seenRanks: [],
-  }
-}
-
-const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
-
-/** Shape-check one stored daily entry; malformed → null (dropped on load). */
-function sanitizeEntry(raw: unknown): DailyEntry | null {
-  if (raw === null || typeof raw !== 'object') return null
-  const p = raw as Record<string, unknown>
-  if (typeof p.date !== 'string') return null
-  const byCategory = emptyByCategory()
-  if (p.byCategory !== null && typeof p.byCategory === 'object') {
-    const rawBy = p.byCategory as Record<string, unknown>
-    for (const c of CATEGORIES) {
-      const rc = rawBy[c]
-      if (rc !== null && typeof rc === 'object') {
-        const cell = rc as Record<string, unknown>
-        byCategory[c] = { attempts: num(cell.attempts) ?? 0, correct: num(cell.correct) ?? 0 }
-      }
-    }
-  }
-  return {
-    date: p.date,
-    attempts: num(p.attempts) ?? 0,
-    correct: num(p.correct) ?? 0,
-    xp: num(p.xp) ?? 0,
-    byCategory,
-    bestMoment: typeof p.bestMoment === 'string' ? p.bestMoment : null,
-  }
-}
-
-/** Merge a raw (possibly corrupt/partial) payload over defaults, field by field. */
-function mergeOverDefaults(raw: unknown): RewardsState {
-  const base = defaultState()
-  if (raw === null || typeof raw !== 'object') return base
-  const p = raw as Record<string, unknown>
-
-  base.xp = num(p.xp) ?? base.xp
-  if (p.streak !== null && typeof p.streak === 'object') {
-    const s = p.streak as Record<string, unknown>
-    base.streak.current = num(s.current) ?? base.streak.current
-    base.streak.best = num(s.best) ?? base.streak.best
-    base.streak.freezes = num(s.freezes) ?? base.streak.freezes
-    if (typeof s.lastTick === 'string') base.streak.lastTick = s.lastTick
-  }
-  if (Array.isArray(p.dailyHistory)) {
-    base.dailyHistory = p.dailyHistory
-      .map(sanitizeEntry)
-      .filter((e): e is DailyEntry => e !== null)
-      .slice(-HISTORY_MAX)
-  }
-  if (p.pbs !== null && typeof p.pbs === 'object') {
-    const pb = p.pbs as Record<string, unknown>
-    base.pbs.countdownBestSeconds = num(pb.countdownBestSeconds)
-    base.pbs.cardValueBestAvgMs = num(pb.cardValueBestAvgMs)
-  }
-  if (Array.isArray(p.seenRanks)) {
-    base.seenRanks = p.seenRanks.filter((r): r is string => typeof r === 'string')
-  }
-  return base
-}
-
-function readState(): RewardsState {
-  if (typeof localStorage === 'undefined') return defaultState()
-  try {
-    const raw = localStorage.getItem(KEY)
-    if (!raw) return defaultState()
-    return mergeOverDefaults(JSON.parse(raw))
-  } catch {
-    return defaultState()
-  }
-}
-
-function persist(): void {
-  if (typeof localStorage === 'undefined') return
-  try {
-    localStorage.setItem(KEY, JSON.stringify(state))
-  } catch {
-    // storage full / disabled — state just isn't persisted this session.
-  }
 }
 
 // ---- Engine state ----------------------------------------------------------
@@ -196,7 +80,7 @@ function notifyChange(): void {
 
 /** Persist + swap the snapshot ref (useSyncExternalStore-safe) + notify. */
 function commit(): void {
-  persist()
+  persistState(state)
   state = { ...state }
   notifyChange()
 }
@@ -243,11 +127,12 @@ const RANKS = [
   { name: 'Blacklisted', at: 21000 },
 ] as const
 
-export function rankFor(xp: number): { name: string; n: number; nextAt: number | null } {
+/** `at` = the current rank's own threshold — progress bars normalize from it. */
+export function rankFor(xp: number): { name: string; n: number; at: number; nextAt: number | null } {
   let i = 0
   for (let k = 1; k < RANKS.length; k++) if (xp >= RANKS[k].at) i = k
   const next = RANKS[i + 1]
-  return { name: RANKS[i].name, n: i + 1, nextAt: next ? next.at : null }
+  return { name: RANKS[i].name, n: i + 1, at: RANKS[i].at, nextAt: next ? next.at : null }
 }
 
 // ---- Celebrations (SPEC B4) --------------------------------------------------
@@ -273,18 +158,6 @@ function celebrate(c: Celebration): void {
       console.error('[rewards] celebration listener threw', err)
     }
   }
-}
-
-/**
- * Coalescing policy for the CelebrationLayer queue: show the first entry of
- * the highest pending tier, keep equal-tier peers queued, drop everything
- * strictly lower (the 4-second pacing lives in the layer, not here).
- */
-export function nextCelebration(queue: Celebration[]): { show: Celebration; rest: Celebration[] } | null {
-  if (queue.length === 0) return null
-  const show = queue.reduce((top, c) => (c.tier > top.tier ? c : top))
-  const rest = queue.filter((c) => c !== show && c.tier === show.tier)
-  return { show, rest }
 }
 
 // ---- XP pricing (SPEC B3, verbatim) ------------------------------------------
@@ -334,8 +207,19 @@ function addXp(n: number): void {
 // ---- Daily history -----------------------------------------------------------
 
 function ensureToday(today: string): DailyEntry {
-  const last = state.dailyHistory[state.dailyHistory.length - 1]
-  if (last && last.date === today) return last
+  // Search the whole history, not just the tail: a repeated local calendar date
+  // (westward travel, clock set back) must reuse its existing entry — a
+  // duplicate-date entry would shadow buildRecap's find() and double-count in
+  // the trailing-7 baseline. Reused entries move to the end (newest last).
+  const idx = state.dailyHistory.findIndex((e) => e.date === today)
+  if (idx !== -1) {
+    const entry = state.dailyHistory[idx]
+    if (idx !== state.dailyHistory.length - 1) {
+      state.dailyHistory.splice(idx, 1)
+      state.dailyHistory.push(entry)
+    }
+    return entry
+  }
   const entry: DailyEntry = {
     date: today,
     attempts: 0,
@@ -503,14 +387,40 @@ export function startRewards(): () => void {
   return subscribe(handleEvent)
 }
 
-/** DailyScreen calls this at recipe end: +20 XP, ticks the day, T2 celebration. */
+/**
+ * DailyScreen calls this at recipe end: +20 XP, ticks the day, T2 celebration.
+ * The bonus and celebration pay once per calendar day (`lastDailyComplete`) —
+ * the Daily is re-enterable all day and its segments advance on attempts, so
+ * an ungated +20 would be XP for volume without correctness (B1.4, mirrors
+ * B7's replay rule: repeat runs pay nothing, real per-event correctness still does).
+ */
 export function completeDaily(): void {
   const today = localDateStr()
   const entry = ensureToday(today)
-  entry.xp += 20
-  addXp(20)
+  const firstToday = state.lastDailyComplete !== today
+  if (firstToday) {
+    state.lastDailyComplete = today
+    entry.xp += 20
+    addXp(20)
+  }
   tick(state, today)
-  celebrate({ tier: 2, title: 'Daily complete', flavor: flavor() })
+  if (firstToday) {
+    celebrate({ tier: 2, title: 'Daily complete', flavor: flavor() })
+  }
+  commit()
+}
+
+/**
+ * Record a Daily warm-up's average card-value response time. Min-merged into
+ * `pbs.cardValueBestAvgMs` — the recap's speed-delta baseline (B6). DailyScreen
+ * calls this AFTER building the recap, so a new best compares against the
+ * previous best instead of itself (no fake ±0.0s baseline).
+ */
+export function recordCardValueAvg(avgMs: number): void {
+  if (!Number.isFinite(avgMs) || avgMs <= 0) return
+  const pb = state.pbs.cardValueBestAvgMs
+  if (pb !== null && avgMs >= pb) return
+  state.pbs.cardValueBestAvgMs = avgMs
   commit()
 }
 

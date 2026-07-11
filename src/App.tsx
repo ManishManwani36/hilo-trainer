@@ -73,8 +73,10 @@ function App() {
         mobileOffset={{ top: 'calc(var(--safe-area-top) + 16px)' }}
       />
       <CelebrationLayer />
+      {/* A campaign run only hides the chip while the Campaign tab is on screen —
+          the run state survives tab switches, but off-tab no overlay is up (B5). */}
       <StreakChip
-        hidden={showTutorial || showDaily || campaignRunning}
+        hidden={showTutorial || showDaily || (campaignRunning && tab === 'campaign')}
         onOpen={() => setShowDaily(true)}
       />
 

@@ -5,17 +5,18 @@ import {
   startRewards,
   completeDaily,
   levelPassed,
+  recordCardValueAvg,
   subscribeCelebrations,
   subscribeChanges,
   getSnapshot,
   rankFor,
-  nextCelebration,
   localDateStr,
   tickDayForTest,
   type Celebration,
   type RewardsState,
   type DailyEntry,
 } from './rewards.ts'
+import { buildRecap } from './recap.ts'
 
 const KEY = 'truecount:rewards:v1'
 
@@ -94,6 +95,7 @@ function mk(streak: Partial<RewardsState['streak']> = {}): RewardsState {
     dailyHistory: [],
     pbs: { countdownBestSeconds: null, cardValueBestAvgMs: null },
     seenRanks: [],
+    lastDailyComplete: null,
   }
 }
 
@@ -236,20 +238,27 @@ describe('rankFor', () => {
 
   it('every threshold lands exactly on its rank; one XP short stays below', () => {
     LADDER.forEach(([at, name], i) => {
-      expect(rankFor(at)).toEqual({ name, n: i + 1, nextAt: LADDER[i + 1]?.[0] ?? null })
+      expect(rankFor(at)).toEqual({ name, n: i + 1, at, nextAt: LADDER[i + 1]?.[0] ?? null })
       if (at > 0) expect(rankFor(at - 1).name).toBe(LADDER[i - 1][1])
     })
   })
 
   it('rankFor(0) is Tourist with 150 next; rankFor(149) still Tourist', () => {
-    expect(rankFor(0)).toEqual({ name: 'Tourist', n: 1, nextAt: 150 })
+    expect(rankFor(0)).toEqual({ name: 'Tourist', n: 1, at: 0, nextAt: 150 })
     expect(rankFor(149).name).toBe('Tourist')
     expect(rankFor(149).nextAt).toBe(150)
   })
 
   it('Blacklisted is terminal — nextAt null', () => {
-    expect(rankFor(21000)).toEqual({ name: 'Blacklisted', n: 10, nextAt: null })
+    expect(rankFor(21000)).toEqual({ name: 'Blacklisted', n: 10, at: 21000, nextAt: null })
     expect(rankFor(999999).name).toBe('Blacklisted')
+  })
+
+  it('exposes the current rank floor `at` — mid-rank progress normalizes from it', () => {
+    // Fresh Spotter at 900 XP: within-rank progress is 0, not 900/1800 = 50%.
+    const r = rankFor(900)
+    expect(r.at).toBe(900)
+    expect((900 - r.at) / (r.nextAt! - r.at)).toBe(0)
   })
 })
 
@@ -435,9 +444,77 @@ describe('completeDaily', () => {
     expect(getSnapshot().streak.lastTick).toBe(localDateStr())
     expect(getSnapshot().streak.current).toBe(1)
     expect(todayEntry().xp).toBe(20)
+    expect(getSnapshot().lastDailyComplete).toBe(localDateStr())
     const daily = seen.filter((c) => c.title === 'Daily complete')
     expect(daily).toHaveLength(1)
     expect(daily[0].tier).toBe(2)
+  })
+
+  it('repeat completions the same day pay nothing and stay silent (B1.4 anti-farming)', () => {
+    const seen = catchCelebrations()
+    completeDaily()
+    completeDaily()
+    completeDaily()
+    expect(getSnapshot().xp).toBe(20)
+    expect(todayEntry().xp).toBe(20)
+    expect(getSnapshot().streak.current).toBe(1) // day tick stays idempotent
+    expect(seen.filter((c) => c.title === 'Daily complete')).toHaveLength(1)
+  })
+
+  it('the once-per-day gate survives a reload (persisted, not in-memory)', () => {
+    completeDaily()
+    loadRewards()
+    const seen = catchCelebrations()
+    completeDaily()
+    expect(getSnapshot().xp).toBe(20)
+    expect(seen).toHaveLength(0)
+  })
+
+  it('a day already ticked by 30 attempts still pays the first completion bonus', () => {
+    start()
+    for (let i = 0; i < 30; i++) emit(cv(false))
+    expect(getSnapshot().streak.lastTick).toBe(localDateStr())
+    expect(getSnapshot().xp).toBe(0)
+    completeDaily() // gate must not key off streak.lastTick
+    expect(getSnapshot().xp).toBe(20)
+  })
+})
+
+// ==========================================================================
+// recordCardValueAvg (SPEC B6 speed-delta baseline)
+// ==========================================================================
+
+describe('recordCardValueAvg', () => {
+  it('first recorded average sets the card-value PB', () => {
+    recordCardValueAvg(900)
+    expect(getSnapshot().pbs.cardValueBestAvgMs).toBe(900)
+  })
+
+  it('min-merges — slower sessions never raise the best', () => {
+    recordCardValueAvg(900)
+    recordCardValueAvg(1200)
+    expect(getSnapshot().pbs.cardValueBestAvgMs).toBe(900)
+    recordCardValueAvg(750)
+    expect(getSnapshot().pbs.cardValueBestAvgMs).toBe(750)
+  })
+
+  it('ignores non-finite and non-positive input', () => {
+    recordCardValueAvg(Number.NaN)
+    recordCardValueAvg(0)
+    recordCardValueAvg(-5)
+    expect(getSnapshot().pbs.cardValueBestAvgMs).toBeNull()
+  })
+
+  it('persists across reload', () => {
+    recordCardValueAvg(1500)
+    loadRewards()
+    expect(getSnapshot().pbs.cardValueBestAvgMs).toBe(1500)
+  })
+
+  it('gives the recap speed delta a real writer (SPEC B6)', () => {
+    recordCardValueAvg(1500) // yesterday's daily wrote the PB
+    const recap = buildRecap(getSnapshot(), [1000], 0)
+    expect(recap.speedDelta).toEqual({ text: '-0.5s vs best', good: true })
   })
 })
 
@@ -638,41 +715,6 @@ describe('celebration flavor', () => {
 })
 
 // ==========================================================================
-// nextCelebration — queue coalescing
-// ==========================================================================
-
-describe('nextCelebration', () => {
-  const c = (tier: 1 | 2 | 3, title = `t${tier}`): Celebration => ({ tier, title, flavor: 0 })
-
-  it('empty queue → null', () => {
-    expect(nextCelebration([])).toBeNull()
-  })
-
-  it('[T1, T3, T2] → show the T3, drop everything lower', () => {
-    const queue = [c(1), c(3), c(2)]
-    const next = nextCelebration(queue)
-    expect(next?.show.tier).toBe(3)
-    expect(next?.rest).toEqual([])
-  })
-
-  it('[T2, T2] → show the first, keep the second', () => {
-    const a = c(2, 'first')
-    const b = c(2, 'second')
-    const next = nextCelebration([a, b])
-    expect(next?.show).toBe(a)
-    expect(next?.rest).toEqual([b])
-  })
-
-  it('equal-tier entries survive, strictly lower are dropped, order kept', () => {
-    const a = c(2, 'a')
-    const b = c(2, 'b')
-    const next = nextCelebration([c(1), a, c(1), b])
-    expect(next?.show).toBe(a)
-    expect(next?.rest).toEqual([b])
-  })
-})
-
-// ==========================================================================
 // Daily history (SPEC B2/B6 source data)
 // ==========================================================================
 
@@ -725,6 +767,27 @@ describe('dailyHistory', () => {
     expect(h[h.length - 1].date).toBe(localDateStr())
   })
 
+  it('a repeated calendar date reuses its entry — no duplicates after a clock set-back', () => {
+    // Westward travel / clock set back: today was recorded, then an OLDER date
+    // landed last. New events today must reuse the earlier entry (moved to the
+    // end, newest last), not append a duplicate that shadows the recap's find().
+    storage.store[KEY] = JSON.stringify({
+      ...mk(),
+      dailyHistory: [seedEntry(localDateStr()), seedEntry('2001-01-01')],
+    })
+    loadRewards()
+    start()
+    emit(cv(true))
+    const h = getSnapshot().dailyHistory
+    expect(h).toHaveLength(2)
+    expect(h.filter((e) => e.date === localDateStr())).toHaveLength(1)
+    const today = h[h.length - 1]
+    expect(today.date).toBe(localDateStr()) // moved to the end — newest last
+    expect(today.attempts).toBe(6) // seeded 5 + this event, on the SAME entry
+    expect(today.xp).toBe(6)
+    expect(h[0].date).toBe('2001-01-01')
+  })
+
   it('bestMoment keeps the highest-tier celebration title of the day', () => {
     start()
     emit(check(true)) // T1
@@ -748,6 +811,7 @@ describe('persistence', () => {
     expect(s.dailyHistory).toEqual([])
     expect(s.pbs).toEqual({ countdownBestSeconds: null, cardValueBestAvgMs: null })
     expect(s.seenRanks).toEqual([])
+    expect(s.lastDailyComplete).toBeNull()
   })
 
   it('unknown fields are ignored; defaults fill missing fields', () => {
@@ -756,11 +820,13 @@ describe('persistence', () => {
       bogus: true,
       streak: { current: 3, best: 5, freezes: 1, lastTick: '2026-01-01', junk: 9 },
       pbs: { cardValueBestAvgMs: 850 },
+      lastDailyComplete: '2026-01-01',
     })
     const s = loadRewards()
     expect(s.xp).toBe(42)
     expect(s.streak).toEqual({ current: 3, best: 5, freezes: 1, lastTick: '2026-01-01' })
     expect(s.pbs).toEqual({ countdownBestSeconds: null, cardValueBestAvgMs: 850 })
+    expect(s.lastDailyComplete).toBe('2026-01-01')
     expect('bogus' in s).toBe(false)
     expect('junk' in s.streak).toBe(false)
   })

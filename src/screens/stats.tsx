@@ -88,9 +88,13 @@ export function StatsScreen({ active }: { active: boolean }) {
           {rank.nextAt !== null && (
             <div className="mt-3">
               <div className="h-1.5 overflow-hidden rounded-full bg-secondary/60">
+                {/* progress WITHIN the current rank — normalized from its floor,
+                    so the bar resets near 0% at every rank-up */}
                 <div
                   className="h-full rounded-full bg-gold"
-                  style={{ width: `${Math.min(100, (rewards.xp / rank.nextAt) * 100)}%` }}
+                  style={{
+                    width: `${Math.min(100, ((rewards.xp - rank.at) / (rank.nextAt - rank.at)) * 100)}%`,
+                  }}
                 />
               </div>
               <div className="mt-1.5 text-[0.7rem] text-muted-foreground">

@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { Sparkles } from 'lucide-react'
-import { nextCelebration, subscribeCelebrations, type Celebration } from '@/lib/rewards'
+import { subscribeCelebrations, type Celebration } from '@/lib/rewards'
+import { nextCelebration } from '@/lib/celebration-queue'
 
-// Rate limit per SPEC B4: at most one T2+ celebration per 4 s. The queue is
-// coalesced by the engine's nextCelebration (highest tier wins, lower tiers drop).
+// Rate limit per SPEC B4: at most one T2+ celebration per 4 s. Only T2+ enters
+// the queue (coalesced by nextCelebration — highest tier wins); T1s toast
+// immediately, unpaced, so they land next to the answers that earned them.
 const PACE_MS = 4000
 const T2_DISMISS_MS = 2500
 const T3_DISMISS_MS = 4000
@@ -21,7 +23,7 @@ const GOLD = 'var(--gold)'
 const GOLD_SOFT = 'var(--gold-soft)'
 const CREAM = 'var(--foreground)'
 const RED = 'var(--suit-red)'
-const EMERALD = 'hsl(158 38% 42%)'
+const EMERALD = 'var(--emerald)'
 
 const T2_FLAVORS: Flavor[] = [
   { line: 'Sharp.', palette: [GOLD, GOLD_SOFT, CREAM] },
@@ -44,11 +46,14 @@ function flavorFor(c: Celebration): Flavor {
 
 /**
  * Portal overlay for reward celebrations (SPEC B4). Mounted once by App.
- * Subscribes to the reward engine, queues incoming celebrations, and drains
- * them at most one per 4 s via the engine's coalescing `nextCelebration`.
- * T1 delegates to the themed sonner toast; T2 is a centered card with a
- * confetti burst; T3 is full-screen confetti rain with a gold-ring card,
- * dismissed on tap or after 4 s. Pure CSS/DOM particles — no library, no audio.
+ * Subscribes to the reward engine; T1 delegates straight to the themed sonner
+ * toast (no queue — B4's rate limit covers T2+ only), while T2/T3 queue and
+ * drain at most one per 4 s via the coalescing `nextCelebration`. T2 is a
+ * centered card with a confetti burst; T3 is full-screen confetti rain with a
+ * gold-ring card, dismissed on card tap or after 4 s. Both overlays are
+ * pointer-events-none outside the card, so a celebration can never swallow
+ * input meant for an active drill or run (B1.1 — rewards observe, never
+ * influence). Pure CSS/DOM particles — no library, no audio.
  */
 export function CelebrationLayer() {
   const [shown, setShown] = useState<{ c: Celebration; seq: number } | null>(null)
@@ -60,11 +65,6 @@ export function CelebrationLayer() {
 
   useEffect(() => {
     function show(c: Celebration) {
-      if (c.tier === 1) {
-        // T1 nice: toast only, no overlay (sonner is already themed).
-        toast(c.title, c.detail ? { description: c.detail } : undefined)
-        return
-      }
       seqRef.current += 1
       setShown({ c, seq: seqRef.current })
       if (dismissRef.current) clearTimeout(dismissRef.current)
@@ -91,6 +91,12 @@ export function CelebrationLayer() {
     }
 
     const unsubscribe = subscribeCelebrations((c) => {
+      if (c.tier === 1) {
+        // T1 nice: toast immediately, no overlay, no pacer slot (sonner is
+        // already themed). Queuing it would delay or drop it behind a T2+.
+        toast(c.title, c.detail ? { description: c.detail } : undefined)
+        return
+      }
       queueRef.current = [...queueRef.current, c]
       scheduleDrain()
     })
@@ -152,38 +158,41 @@ function BurstOverlay({ c }: { c: Celebration }) {
 }
 
 /** T3 jackpot: full-screen ~80-piece confetti rain + gold-ring card
- *  (mirrors the campaign passed-card styling); tap anywhere or 4 s to dismiss. */
+ *  (mirrors the campaign passed-card styling); tap the card or wait 4 s to
+ *  dismiss. The container is pointer-events-none — only the card itself
+ *  catches taps, so a mid-run jackpot cannot block answering (B1.1: a
+ *  celebration must be incapable of touching measured performance). */
 function JackpotOverlay({ c, onDismiss }: { c: Celebration; onDismiss: () => void }) {
   const flavor = flavorFor(c)
   const pieces = useMemo(() => rainPieces(flavor.palette), [flavor.palette])
   return (
-    <div className="fixed inset-0 z-[60] overflow-hidden">
-      <button
-        type="button"
-        aria-label="Dismiss celebration"
-        onClick={onDismiss}
-        className="absolute inset-0 cursor-default bg-background/60"
-      />
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        {pieces.map((p, i) => (
-          <ConfettiPiece key={i} p={p} />
-        ))}
-        <div className="flex h-full items-center justify-center px-6">
-          <div
-            role="status"
-            aria-live="assertive"
-            className="celebration-card animate-rise-in ring-1 ring-gold/40"
-          >
-            <div className="mx-auto flex size-16 items-center justify-center rounded-full bg-gold/12 ring-1 ring-gold/30">
+    <div className="pointer-events-none fixed inset-0 z-[60] overflow-hidden">
+      <div className="absolute inset-0 bg-background/60" />
+      {pieces.map((p, i) => (
+        <ConfettiPiece key={i} p={p} />
+      ))}
+      <div className="flex h-full items-center justify-center px-6">
+        <button
+          type="button"
+          aria-label="Dismiss celebration"
+          onClick={onDismiss}
+          className="celebration-card animate-rise-in pointer-events-auto cursor-default ring-1 ring-gold/40"
+        >
+          <span role="status" aria-live="assertive" className="contents">
+            <span className="mx-auto flex size-16 items-center justify-center rounded-full bg-gold/12 ring-1 ring-gold/30">
               <Sparkles className="size-8 text-gold" strokeWidth={2.2} />
-            </div>
-            <p className="mt-4 text-[0.62rem] font-semibold tracking-[0.14em] text-gold/90 uppercase">
+            </span>
+            <span className="mt-4 block text-[0.62rem] font-semibold tracking-[0.14em] text-gold/90 uppercase">
               {flavor.line}
-            </p>
-            <h2 className="mt-1.5 font-heading text-2xl font-semibold text-gold">{c.title}</h2>
-            {c.detail && <p className="mt-1.5 text-sm text-muted-foreground">{c.detail}</p>}
-          </div>
-        </div>
+            </span>
+            <span className="font-heading mt-1.5 block text-2xl font-semibold text-gold">
+              {c.title}
+            </span>
+            {c.detail && (
+              <span className="mt-1.5 block text-sm text-muted-foreground">{c.detail}</span>
+            )}
+          </span>
+        </button>
       </div>
     </div>
   )

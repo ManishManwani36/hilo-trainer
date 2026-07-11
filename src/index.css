@@ -95,8 +95,15 @@
     --gold-soft: hsl(42 42% 70%);
     --gold-foreground: hsl(160 28% 7%);
     --suit-red: hsl(355 68% 55%);
+    --emerald: hsl(158 38% 42%);
     --felt: hsl(160 18% 5%);
     --felt-rim: hsl(158 24% 11%);
+
+    /* midnight-felt vignette — body wash + full-screen overlays (tutorial, daily) */
+    --felt-wash:
+      radial-gradient(125% 85% at 50% -12%, hsl(158 24% 10% / 0.85), transparent 58%),
+      radial-gradient(120% 90% at 50% 118%, hsl(160 34% 7% / 0.65), transparent 55%),
+      var(--background);
 
     /* playing card faces (constant, not theme-driven) */
     --card-face: hsl(42 34% 93%);
@@ -131,10 +138,7 @@
   body {
     @apply bg-background text-foreground antialiased;
     min-height: 100dvh;
-    background:
-      radial-gradient(125% 85% at 50% -12%, hsl(158 24% 10% / 0.85), transparent 58%),
-      radial-gradient(120% 90% at 50% 118%, hsl(160 34% 7% / 0.65), transparent 55%),
-      var(--background);
+    background: var(--felt-wash);
     background-attachment: fixed;
   }
   h1, h2, h3, .font-heading {
@@ -235,6 +239,12 @@
     justify-content: center;
     font-size: calc(var(--pc-w) * 0.52);
     opacity: 0.92;
+  }
+
+  /* full-screen overlays (tutorial, daily) cover the body, so they carry the
+     same midnight-felt wash themselves */
+  .felt-overlay {
+    background: var(--felt-wash);
   }
 
   .felt-panel {

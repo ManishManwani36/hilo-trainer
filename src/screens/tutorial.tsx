@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react'
+import { useState } from 'react'
 import { Dialog as DialogPrimitive, VisuallyHidden } from 'radix-ui'
 import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -6,15 +6,6 @@ import { cn } from '@/lib/utils'
 import { LEVELS, loadCampaign } from '@/lib/campaign'
 import { CardValueTry, SequenceCount, TrueCountTry } from './tutorial-drills'
 import { WelcomeStep, ValuesStep, RunningCountStep, PracticeStep } from './tutorial-static'
-
-// Same midnight-felt wash the app body carries — the overlay covers the body,
-// so it has to paint its own vignette (index.css sets this on <body>).
-const feltBackground: CSSProperties = {
-  background:
-    'radial-gradient(125% 85% at 50% -12%, hsl(158 24% 10% / 0.85), transparent 58%),' +
-    'radial-gradient(120% 90% at 50% 118%, hsl(160 34% 7% / 0.65), transparent 55%),' +
-    'var(--background)',
-}
 
 // gated steps require the user to complete the interaction before Continue lights up.
 const STEPS = [
@@ -82,10 +73,7 @@ export function TutorialFlow({
       }}
     >
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Content
-          className="fixed inset-0 z-50 flex flex-col pt-[var(--safe-area-top)] outline-none"
-          style={feltBackground}
-        >
+        <DialogPrimitive.Content className="felt-overlay fixed inset-0 z-50 flex flex-col pt-[var(--safe-area-top)] outline-none">
           <VisuallyHidden.Root asChild>
             <DialogPrimitive.Title>Hi-Lo tutorial</DialogPrimitive.Title>
           </VisuallyHidden.Root>

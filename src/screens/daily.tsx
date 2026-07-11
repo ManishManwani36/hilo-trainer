@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Dialog as DialogPrimitive, VisuallyHidden } from 'radix-ui'
 import { Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -7,19 +7,10 @@ import { cn } from '@/lib/utils'
 import { subscribe } from '@/lib/events'
 import { createDailyTracker, type DailyProgress, type DailySegment } from '@/lib/daily'
 import { buildRecap, type Recap, type RecapRow } from '@/lib/recap'
-import { completeDaily, getSnapshot } from '@/lib/rewards'
+import { completeDaily, getSnapshot, recordCardValueAvg } from '@/lib/rewards'
 import { PlayScreen } from '@/screens/play'
 import { DrillCardValues } from '@/screens/drills-card-values'
 import { DrillTrueCount } from '@/screens/drills-true-count'
-
-// Same midnight-felt wash the tutorial overlay paints (see tutorial.tsx) — the
-// overlay covers the body, so it carries its own vignette.
-const feltBackground: CSSProperties = {
-  background:
-    'radial-gradient(125% 85% at 50% -12%, hsl(158 24% 10% / 0.85), transparent 58%),' +
-    'radial-gradient(120% 90% at 50% 118%, hsl(160 34% 7% / 0.65), transparent 55%),' +
-    'var(--background)',
-}
 
 const SEGMENT_LABEL: Record<DailySegment, string> = {
   warmup: 'Warm-up',
@@ -58,6 +49,10 @@ export function DailyScreen({ onExit }: { onExit(): void }) {
         doneRef.current = true
         completeDaily()
         setRecap(buildRecap(getSnapshot(), warmupMsRef.current, freezesAtStart))
+        // PB write AFTER the recap snapshot: a new best must compare against
+        // the previous best on the card, not against itself (B6, no fake ±0.0s).
+        const ms = warmupMsRef.current
+        if (ms.length > 0) recordCardValueAvg(ms.reduce((sum, m) => sum + m, 0) / ms.length)
         return
       }
       const after = tracker.progress().segment
@@ -80,10 +75,7 @@ export function DailyScreen({ onExit }: { onExit(): void }) {
       }}
     >
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Content
-          className="fixed inset-0 z-50 flex flex-col pt-[var(--safe-area-top)] outline-none"
-          style={feltBackground}
-        >
+        <DialogPrimitive.Content className="felt-overlay fixed inset-0 z-50 flex flex-col pt-[var(--safe-area-top)] outline-none">
           <VisuallyHidden.Root asChild>
             <DialogPrimitive.Title>Daily session</DialogPrimitive.Title>
           </VisuallyHidden.Root>
