@@ -100,12 +100,26 @@ export function StatsScreen() {
           <StatTile
             label="Count checks"
             value={`${pct(pl.countChecksCorrect, pl.countChecks)}%`}
-            hint={`${pl.countChecksCorrect}/${pl.countChecks} correct`}
+            hint={
+              <>
+                <span className="stat-num">
+                  {pl.countChecksCorrect}/{pl.countChecks}
+                </span>{' '}
+                correct
+              </>
+            }
           />
           <StatTile
             label="Strategy"
             value={`${pct(pl.strategyCorrect, pl.strategyDecisions)}%`}
-            hint={`${pl.strategyCorrect}/${pl.strategyDecisions} by the book`}
+            hint={
+              <>
+                <span className="stat-num">
+                  {pl.strategyCorrect}/{pl.strategyDecisions}
+                </span>{' '}
+                by the book
+              </>
+            }
           />
           <StatTile label="Peeks" value={String(pl.peeks)} hint="the goal is zero" />
         </CardContent>

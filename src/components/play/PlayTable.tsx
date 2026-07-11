@@ -67,7 +67,7 @@ export function PlayTable({ state }: { state: GameState }) {
 
       <div className="my-4 flex items-center gap-3">
         <span className="h-px flex-1 bg-border/50" />
-        <span className="text-[0.6rem] tracking-[0.2em] text-muted-foreground/60 uppercase">
+        <span className="text-[0.6rem] tracking-[0.2em] text-muted-foreground/80 uppercase">
           vs
         </span>
         <span className="h-px flex-1 bg-border/50" />

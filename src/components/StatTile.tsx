@@ -1,9 +1,10 @@
+import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 interface StatTileProps {
   label: string
   value: string
-  hint?: string
+  hint?: ReactNode
   tone?: 'default' | 'gold' | 'red'
 }
 

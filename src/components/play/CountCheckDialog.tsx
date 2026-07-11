@@ -39,7 +39,11 @@ export function CountCheckDialog({ open, correctRC, onResult, onClose }: CountCh
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && close()}>
-      <DialogContent showCloseButton={false}>
+      <DialogContent
+        showCloseButton={false}
+        onEscapeKeyDown={(e) => e.preventDefault()}
+        onPointerDownOutside={(e) => e.preventDefault()}
+      >
         <DialogHeader>
           <DialogTitle>Count check</DialogTitle>
           <DialogDescription>

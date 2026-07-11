@@ -110,6 +110,7 @@ export function DrillCountdown() {
               key={m.key}
               type="button"
               onClick={() => setMode(m.key)}
+              aria-current={mode === m.key ? 'true' : undefined}
               className={cn(
                 'flex flex-col items-start rounded-xl px-4 py-3 ring-1 transition',
                 mode === m.key
@@ -161,7 +162,7 @@ export function DrillCountdown() {
             type="button"
             onClick={tapAdvance}
             disabled={mode !== 'tap'}
-            className="rounded-2xl outline-none disabled:cursor-default"
+            className="rounded-2xl outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-default"
             aria-label="Advance to next card"
           >
             <div key={idx} className="animate-flash-in">
@@ -171,13 +172,20 @@ export function DrillCountdown() {
         )}
         {step === 'entry' && (
           <div className="flex w-full max-w-[15rem] flex-col items-center">
-            <label className="mb-1.5 text-center text-xs tracking-wide text-muted-foreground uppercase">
+            <label
+              htmlFor="countdown-rc-input"
+              className="mb-1.5 text-center text-xs tracking-wide text-muted-foreground uppercase"
+            >
               Your running count
             </label>
             <Input
+              id="countdown-rc-input"
               autoFocus
               value={input}
-              onChange={(e) => setInput(e.target.value.replace(/[^-\d]/g, ''))}
+              onChange={(e) => {
+                const v = e.target.value
+                if (/^-?\d*$/.test(v)) setInput(v)
+              }}
               onKeyDown={(e) => e.key === 'Enter' && submit()}
               inputMode="numeric"
               autoComplete="off"
@@ -192,6 +200,8 @@ export function DrillCountdown() {
         {step === 'result' && result && (
           <div className="flex flex-col items-center">
             <span
+              role="status"
+              aria-live="polite"
               className={cn(
                 'stat-num text-lg font-semibold',
                 result.correct ? 'text-gold' : 'text-suit-red',

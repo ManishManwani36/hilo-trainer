@@ -49,7 +49,7 @@ const DRILL_MAP = [
 
 function SectionLabel({ children }: { children: string }) {
   return (
-    <h2 className="mt-8 mb-3 text-[0.72rem] font-semibold tracking-[0.15em] text-gold/90 uppercase">
+    <h2 className="mt-6 mb-2.5 text-[0.72rem] font-semibold tracking-[0.15em] text-gold/90 uppercase">
       {children}
     </h2>
   )

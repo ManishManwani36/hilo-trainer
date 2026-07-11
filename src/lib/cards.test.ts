@@ -39,6 +39,39 @@ describe('buildShoe', () => {
     expect(new Set(firstDeck.map((c) => `${c.rank}-${c.suit}`)).size).toBe(52)
     expect(new Set(secondDeck.map((c) => `${c.rank}-${c.suit}`)).size).toBe(52)
   })
+
+  it('multi-deck shoes maintain consistent structure', () => {
+    // Verify that each deck in a multi-deck shoe is identical
+    const shoe = buildShoe(3)
+    const baseDeck = buildDeck()
+
+    for (let deckIdx = 0; deckIdx < 3; deckIdx++) {
+      const offset = deckIdx * 52
+      for (let i = 0; i < 52; i++) {
+        const shoeCard = shoe[offset + i]
+        const baseCard = baseDeck[i]
+        expect(shoeCard).toEqual(baseCard)
+      }
+    }
+  })
+
+  it('handles large multi-deck shoes (up to 13 decks)', () => {
+    const shoe = buildShoe(13)
+    expect(shoe).toHaveLength(13 * 52)
+
+    // Verify all cards are present
+    const cards = new Map<string, number>()
+    for (const c of shoe) {
+      const id = `${c.rank}-${c.suit}`
+      cards.set(id, (cards.get(id) ?? 0) + 1)
+    }
+
+    // Each card should appear exactly 13 times
+    expect(cards.size).toBe(52)
+    for (const count of cards.values()) {
+      expect(count).toBe(13)
+    }
+  })
 })
 
 describe('shuffle', () => {
@@ -74,4 +107,60 @@ describe('shuffle', () => {
     // rng always returning just-under-1 forces j=i (no-op swap) at every step: identity.
     expect(shuffle([1, 2, 3, 4], () => 0.999999)).toEqual([1, 2, 3, 4])
   })
+
+  it('is deterministic: same seeded rng produces identical shuffles', () => {
+    const deck = buildDeck()
+    const rng1 = seedableRng(12345)
+    const rng2 = seedableRng(12345)
+
+    const shuffle1 = shuffle(deck, () => rng1())
+    const shuffle2 = shuffle(deck, () => rng2())
+
+    expect(shuffle1).toEqual(shuffle2)
+  })
+
+  it('produces different shuffles with different seeds', () => {
+    const deck = buildDeck()
+    const rng1 = seedableRng(11111)
+    const rng2 = seedableRng(22222)
+
+    const shuffle1 = shuffle(deck, () => rng1())
+    const shuffle2 = shuffle(deck, () => rng2())
+
+    // They should both be valid permutations
+    expect(shuffle1).toHaveLength(52)
+    expect(shuffle2).toHaveLength(52)
+    // But different (extremely unlikely to be the same by chance)
+    expect(shuffle1).not.toEqual(shuffle2)
+  })
+
+  it('produces a valid permutation (no duplicates, no missing elements)', () => {
+    const deck = buildDeck()
+    const rng = seedableRng(42)
+    const shuffled = shuffle(deck, () => rng())
+
+    // Every card should appear exactly once
+    const cardIds = new Map<string, number>()
+    for (const card of shuffled) {
+      const id = `${card.rank}-${card.suit}`
+      cardIds.set(id, (cardIds.get(id) ?? 0) + 1)
+    }
+
+    expect(cardIds.size).toBe(52)
+    for (const count of cardIds.values()) {
+      expect(count).toBe(1)
+    }
+  })
 })
+
+/**
+ * Minimal seeded RNG for deterministic shuffle testing.
+ * Uses linear congruential generator: (seed * 1103515245 + 12345) % 2^31
+ */
+function seedableRng(seed: number) {
+  let state = seed
+  return () => {
+    state = (state * 1103515245 + 12345) & 0x7fffffff
+    return state / 0x7fffffff
+  }
+}

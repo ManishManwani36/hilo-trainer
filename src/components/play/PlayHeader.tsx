@@ -59,7 +59,9 @@ export function PlayHeader({
           <div className="text-[0.6rem] tracking-[0.15em] text-muted-foreground uppercase">
             Bankroll
           </div>
-          <div className="stat-num text-2xl leading-none font-semibold text-gold">{bankroll}</div>
+          <div className="stat-num text-2xl leading-none font-semibold text-gold">
+            {bankroll.toLocaleString('en-US')}
+          </div>
         </div>
       </div>
 

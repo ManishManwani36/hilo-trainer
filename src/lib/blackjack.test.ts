@@ -12,6 +12,7 @@ import {
   visibleCards,
 } from './blackjack.ts'
 import type { GameState } from './blackjack.ts'
+import { runningCount } from './hilo.ts'
 
 function card(rank: Rank, suit: Suit = 'spades'): Card {
   return { rank, suit }
@@ -130,8 +131,11 @@ describe('deal', () => {
     const result = deal(state, 2) // bet = 50
 
     expect(result.phase).toBe('settled')
-    expect(result.holeRevealed).toBe(true)
+    // Player natural, dealer upcard 5 didn't peek to blackjack → dealer mucks the hole
+    // face-down. The player never sees it, so it stays out of the running count.
+    expect(result.holeRevealed).toBe(false)
     expect(result.dealer).toEqual([card('5'), card('9')]) // unchanged — dealer never drew
+    expect(visibleCards(result)).toEqual([card('A'), card('K'), card('5')]) // hole 9 excluded
     expect(result.results).toEqual([{ outcome: 'blackjack', delta: 75 }])
     expect(result.bankroll).toBe(1075)
     expect(result.roundsPlayed).toBe(1)
@@ -149,6 +153,18 @@ describe('deal', () => {
     expect(result.bankroll).toBe(950)
   })
 
+  it('dealer natural on a 10-value upcard (peek) settles immediately, player loses', () => {
+    // exercises the isTenValue() disjunct of the peek condition — dUp=K, hole=A
+    const state = stateWithShoe([card('9'), card('K'), card('7'), card('A')])
+    const result = deal(state, 2) // bet = 50
+
+    expect(result.phase).toBe('settled')
+    expect(result.holeRevealed).toBe(true)
+    expect(result.dealer).toEqual([card('K'), card('A')]) // unchanged — dealer never drew
+    expect(result.results).toEqual([{ outcome: 'lose', delta: -50 }])
+    expect(result.bankroll).toBe(950)
+  })
+
   it('both natural → push', () => {
     const state = stateWithShoe([card('A'), card('A'), card('K'), card('K')])
     const result = deal(state, 2)
@@ -156,6 +172,42 @@ describe('deal', () => {
     expect(result.phase).toBe('settled')
     expect(result.results).toEqual([{ outcome: 'push', delta: 0 }])
     expect(result.bankroll).toBe(1000)
+  })
+})
+
+describe('deal — dealer peek finds no natural (A-up and 10-up)', () => {
+  it('A up, hole not a ten-value — peeks, finds no blackjack, continues to player phase', () => {
+    const state = stateWithShoe([card('9'), card('A'), card('7'), card('9')])
+    const dealt = deal(state, 1) // bet = 25
+
+    expect(dealt.phase).toBe('player') // peeked, no natural, round proceeds normally
+    expect(dealt.holeRevealed).toBe(false)
+    expect(dealt.dealer).toEqual([card('A'), card('9')])
+    expect(dealt.results).toBeNull()
+    expect(visibleCards(dealt)).toEqual([card('9'), card('7'), card('A')]) // hole 9 excluded
+
+    const settled = act(dealt, 'stand') // dealer A,9=20 already ≥17, no draw
+    expect(settled.phase).toBe('settled')
+    expect(settled.dealer).toEqual([card('A'), card('9')])
+    expect(settled.holeRevealed).toBe(true) // reveals now that the dealer had to show
+    expect(settled.results).toEqual([{ outcome: 'lose', delta: -25 }]) // player 16 < dealer 20
+  })
+
+  it('10-value up, hole not an ace — peeks, finds no blackjack, continues to player phase', () => {
+    const state = stateWithShoe([card('9'), card('K'), card('7'), card('9')])
+    const dealt = deal(state, 1) // bet = 25
+
+    expect(dealt.phase).toBe('player')
+    expect(dealt.holeRevealed).toBe(false)
+    expect(dealt.dealer).toEqual([card('K'), card('9')])
+    expect(dealt.results).toBeNull()
+    expect(visibleCards(dealt)).toEqual([card('9'), card('7'), card('K')]) // hole 9 excluded
+
+    const settled = act(dealt, 'stand') // dealer K,9=19 already ≥17, no draw
+    expect(settled.phase).toBe('settled')
+    expect(settled.dealer).toEqual([card('K'), card('9')])
+    expect(settled.holeRevealed).toBe(true)
+    expect(settled.results).toEqual([{ outcome: 'lose', delta: -25 }]) // player 16 < dealer 19
   })
 })
 
@@ -217,6 +269,27 @@ describe('act — double', () => {
     expect(availableActions(hit)).toEqual(['hit', 'stand'])
     expect(() => act(hit, 'double')).toThrow()
   })
+
+  it('a doubled hand that busts loses the DOUBLED bet', () => {
+    // player 9,3 = 12; double-draw K → 22 bust; dealer 5,6 never plays (only hand busted)
+    const state = stateWithShoe([card('9'), card('5'), card('3'), card('6'), card('K'), card('2'), card('2')])
+    const dealt = deal(state, 1) // bet = 25
+    const result = act(dealt, 'double')
+
+    expect(result.phase).toBe('settled')
+    expect(result.hands[0]).toEqual({
+      cards: [card('9'), card('3'), card('K')],
+      bet: 50, // doubled before settlement
+      doubled: true,
+      done: true,
+      fromSplit: false,
+    })
+    expect(isBust(result.hands[0]!.cards)).toBe(true)
+    expect(result.dealer).toEqual([card('5'), card('6')]) // all-bust → reveals but never draws
+    expect(result.holeRevealed).toBe(true)
+    expect(result.results).toEqual([{ outcome: 'lose', delta: -50 }]) // loses the doubled bet, not the original 25
+    expect(result.bankroll).toBe(950)
+  })
 })
 
 describe('act — split', () => {
@@ -254,6 +327,48 @@ describe('act — split', () => {
       { outcome: 'lose', delta: -25 },
     ])
     expect(settled.bankroll).toBe(950)
+  })
+
+  it('allows double after split — doubles only that hand’s bet, independent of its sibling', () => {
+    // player 8,8; dealer up=6, hole=10 (=16, must draw). Split → hand1 8,3; hand2 8,9.
+    // Double hand1 (11) → draws K = 21. Stand hand2 (17). Dealer draws 2 → 18.
+    const state = stateWithShoe([
+      card('8'),
+      card('6'),
+      card('8'),
+      card('10'),
+      card('3'),
+      card('9'),
+      card('K'),
+      card('2'),
+      card('5'),
+      card('5'),
+    ])
+    const dealt = deal(state, 1) // bet = 25
+    const split = act(dealt, 'split')
+    expect(availableActions(split)).toEqual(['hit', 'stand', 'double']) // DAS offered on the split hand
+
+    const doubled = act(split, 'double') // doubles hand1 only
+    expect(doubled.phase).toBe('player') // hand2 still to play
+    expect(doubled.activeHand).toBe(1)
+    expect(doubled.hands[0]).toEqual({
+      cards: [card('8'), card('3'), card('K')],
+      bet: 50, // doubled independently of the sibling
+      doubled: true,
+      done: true,
+      fromSplit: true,
+    })
+    expect(doubled.hands[1]).toMatchObject({ bet: 25, doubled: false, fromSplit: true }) // sibling untouched
+
+    const settled = act(doubled, 'stand') // hand2 stands
+    expect(settled.phase).toBe('settled')
+    expect(settled.dealer).toEqual([card('6'), card('10'), card('2')]) // 16 → 18
+    // hand1 21 vs 18 → win (+50 doubled); hand2 17 vs 18 → lose (−25)
+    expect(settled.results).toEqual([
+      { outcome: 'win', delta: 50 },
+      { outcome: 'lose', delta: -25 },
+    ])
+    expect(settled.bankroll).toBe(1025) // 1000 + 50 − 25
   })
 
   it('split aces get exactly one card each, auto-stand, and forfeit the natural bonus', () => {
@@ -295,6 +410,41 @@ describe('act — split', () => {
       activeHand: 0,
     }
     expect(availableActions(state)).toContain('split')
+  })
+})
+
+describe('act — multi-hand settlement sums deltas correctly into bankroll', () => {
+  it('a push on one split hand and a win on the other only credits the win, not both as wins', () => {
+    // player 6,6; dealer up=5, hole=9=14 (must draw). Split: hand1 draws A (6,A=17 soft,
+    // stand); hand2 draws 8 (6,8=14), hits a 6 → 20, stands. Dealer draws 3 → 5,9,3=17.
+    // hand1 17 vs dealer 17 → push (delta 0). hand2 20 vs dealer 17 → win (delta +bet).
+    const state = stateWithShoe([
+      card('6'), card('5'), card('6'), card('9'), // deal: p1,dUp,p2,dHole
+      card('A'), card('8'), // split draws: hand1, hand2
+      card('6'), // hand2's hit
+      card('3'), // dealer's hit
+    ])
+    const dealt = deal(state, 1) // bet = 25
+    const split = act(dealt, 'split')
+    expect(split.hands[0]).toMatchObject({ cards: [card('6'), card('A')], fromSplit: true })
+    expect(split.hands[1]).toMatchObject({ cards: [card('6'), card('8')], fromSplit: true })
+
+    const hand1Done = act(split, 'stand') // hand1 stands at soft 17
+    expect(hand1Done.activeHand).toBe(1)
+    const hand2Hit = act(hand1Done, 'hit') // hand2 → 6,8,6 = 20
+    expect(hand2Hit.hands[1]?.cards).toEqual([card('6'), card('8'), card('6')])
+    expect(hand2Hit.phase).toBe('player') // still needs an explicit stand
+
+    const settled = act(hand2Hit, 'stand')
+
+    expect(settled.phase).toBe('settled')
+    expect(settled.dealer).toEqual([card('5'), card('9'), card('3')]) // drew exactly once, 14→17
+    expect(settled.results).toEqual([
+      { outcome: 'push', delta: 0 },
+      { outcome: 'win', delta: 25 },
+    ])
+    // Sums, not overwrites: 1000 + 0 + 25, not e.g. 1000 + 25 + 25 or 1000 + 25 (last write wins)
+    expect(settled.bankroll).toBe(1025)
   })
 })
 
@@ -364,6 +514,52 @@ describe('nextRound', () => {
     expect(reshuffled.shoe).toHaveLength(52) // fresh full 1-deck shoe
     expect(reshuffled.phase).toBe('betting')
   })
+
+  it('needsShuffle triggers exactly at the 75% boundary, not only past it', () => {
+    // 1-deck shoe (52 total, cut at 39): dealt starts at 35; dealer is already 19 (no
+    // draw needed) so the round consumes exactly 4 cards, landing dealt at 39 exactly.
+    const shoe = [card('9'), card('K'), card('2'), card('9'), ...Array.from({ length: 13 }, () => card('2'))]
+    const state: GameState = { ...newGame({ decks: 1 }), shoe, dealt: 35 }
+
+    const dealt = deal(state, 1) // player 9,2=11 (no natural); dealer K,9=19 (peeked, no natural)
+    expect(dealt.dealt).toBe(39)
+
+    const settled = act(dealt, 'stand') // dealer already ≥17, no further draw
+    expect(settled.dealer).toEqual([card('K'), card('9')])
+    expect(settled.dealt).toBe(39)
+    expect(settled.needsShuffle).toBe(true) // >= threshold, exactly at it
+  })
+
+  it('does not trigger needsShuffle one card short of the boundary', () => {
+    // Same shape as above but dealt starts one card earlier, landing at 38 (< 39 cut).
+    const shoe = [card('9'), card('K'), card('2'), card('9'), ...Array.from({ length: 14 }, () => card('2'))]
+    const state: GameState = { ...newGame({ decks: 1 }), shoe, dealt: 34 }
+
+    const dealt = deal(state, 1)
+    expect(dealt.dealt).toBe(38)
+
+    const settled = act(dealt, 'stand')
+    expect(settled.dealt).toBe(38)
+    expect(settled.needsShuffle).toBe(false)
+  })
+
+  it('reshuffles to the same deck count when a multi-deck shoe crosses penetration', () => {
+    // 2-deck shoe (104 total, cut at 78): dealt starts at 74; the round's deal (4) plus
+    // the dealer's hits to reach 17 push dealt past the boundary.
+    const shoe = [card('9'), card('6'), card('7'), card('5'), ...Array.from({ length: 26 }, () => card('2'))]
+    const state: GameState = { ...newGame({ decks: 2 }), shoe, dealt: 74 }
+
+    const dealtState = deal(state, 1) // player 9,7=16; dealer 6,5=11 (must draw)
+    const settled = act(dealtState, 'stand')
+
+    expect(settled.needsShuffle).toBe(true)
+    expect(settled.dealer.length).toBeGreaterThan(2) // dealer drew to reach 17+
+
+    const reshuffled = nextRound(settled)
+    expect(reshuffled.needsShuffle).toBe(false)
+    expect(reshuffled.dealt).toBe(0)
+    expect(reshuffled.shoe).toHaveLength(104) // fresh full 2-deck shoe, not defaulted to 1
+  })
 })
 
 describe('visibleCards', () => {
@@ -383,5 +579,101 @@ describe('visibleCards', () => {
     const settled = act(deal(state, 1), 'stand')
     expect(settled.holeRevealed).toBe(true)
     expect(visibleCards(settled)).toEqual([card('9'), card('7'), card('6'), card('A')])
+  })
+})
+
+describe('running count carries across rounds (SPEC §1)', () => {
+  it('accumulates seen cards across nextRound() instead of resetting each round', () => {
+    const shoe = [
+      card('10'), card('9'), card('7'), card('8'), // round 1: player 10,7 vs dealer 9,8 (both 17)
+      card('Q'), card('K'), card('9'), card('8'), //  round 2: player Q,9 vs dealer K,8
+      ...Array.from({ length: 44 }, () => card('2')),
+    ]
+
+    const r1 = act(deal(stateWithShoe(shoe), 1), 'stand')
+    expect(r1.phase).toBe('settled')
+    expect(runningCount(visibleCards(r1))).toBe(-1) // 10,7,9,8 → -1
+
+    const betting = nextRound(r1)
+    expect(betting.phase).toBe('betting')
+    expect(betting.hands).toEqual([])
+    expect(betting.dealer).toEqual([])
+    // The core bug: hands/dealer are wiped for the new round, yet the count must survive.
+    expect(runningCount(visibleCards(betting))).toBe(-1)
+
+    const r2 = act(deal(betting, 1), 'stand')
+    expect(r2.phase).toBe('settled')
+    // cumulative since the shuffle: round 1 (10,7,9,8) + round 2 (Q,9,K,8) = -3
+    expect(runningCount(visibleCards(r2))).toBe(-3)
+  })
+
+  it('resets the running count to 0 on the mid-shoe reshuffle', () => {
+    // 1-deck shoe with dealt already near the 39-card (75%) cut; this round crosses it.
+    const shoe = [card('9'), card('6'), card('7'), card('5'), card('6'), ...Array.from({ length: 11 }, () => card('2'))]
+    const state: GameState = { ...newGame({ decks: 1 }), shoe, dealt: 36 }
+
+    const settled = act(deal(state, 1), 'stand')
+    expect(settled.needsShuffle).toBe(true)
+    expect(runningCount(visibleCards(settled))).not.toBe(0) // a real count exists before the shuffle
+
+    const fresh = nextRound(settled)
+    expect(fresh.dealt).toBe(0)
+    expect(fresh.seen).toEqual([])
+    expect(visibleCards(fresh)).toEqual([])
+    expect(runningCount(visibleCards(fresh))).toBe(0)
+  })
+})
+
+describe('shoe integrity', () => {
+  it('conserves total card count (shoe.length + dealt) across deal, act, and nextRound', () => {
+    let state = newGame({ decks: 2 })
+    const total = state.shoe.length + state.dealt
+    expect(total).toBe(104)
+
+    for (let round = 0; round < 6; round++) {
+      state = deal(state, 1)
+      expect(state.shoe.length + state.dealt).toBe(total)
+
+      while (state.phase === 'player') {
+        state = act(state, 'stand') // never split — keeps this a single-hand round
+        expect(state.shoe.length + state.dealt).toBe(total)
+      }
+
+      expect(state.phase).toBe('settled')
+      expect(state.shoe.length + state.dealt).toBe(total)
+
+      if (state.needsShuffle) break
+      state = nextRound(state)
+      expect(state.shoe.length + state.dealt).toBe(total) // reshuffle preserves deck count too
+    }
+  })
+
+  it('never deals the same physical card twice within a single (unshuffled) shoe', () => {
+    // A real 1-deck shoe has exactly one copy of each rank+suit — any repeat within the
+    // same shoe lifetime (before a reshuffle) means a card was duplicated, not drawn once.
+    let state = newGame({ decks: 1 })
+    const seen = new Set<string>()
+    let rounds = 0
+
+    while (rounds < 20) {
+      state = deal(state, 1)
+      if (state.phase === 'player') {
+        state = act(state, 'stand') // never split — keeps traversal simple
+      }
+      expect(state.phase).toBe('settled')
+
+      for (const c of [...state.dealer, ...state.hands.flatMap((h) => h.cards)]) {
+        const key = `${c.rank}-${c.suit}`
+        expect(seen.has(key)).toBe(false)
+        seen.add(key)
+      }
+
+      rounds += 1
+      if (state.needsShuffle) break
+      state = nextRound(state)
+    }
+
+    expect(state.needsShuffle).toBe(true) // sanity: the loop actually ran the shoe down to the cut card
+    expect(seen.size).toBeLessThanOrEqual(52) // never exceeds the deck's physical card count
   })
 })

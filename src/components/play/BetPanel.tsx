@@ -48,7 +48,7 @@ export function BetPanel({
         <div className="mt-4 rounded-full bg-gold/10 px-3 py-1 text-[0.72rem] ring-1 ring-gold/20">
           <span className="text-muted-foreground">Suggested </span>
           <span className="stat-num font-semibold text-gold">{suggestedUnits}u</span>
-          <span className="text-muted-foreground/70"> · guideline</span>
+          <span className="text-muted-foreground/80"> · guideline</span>
         </div>
       )}
 
@@ -58,7 +58,12 @@ export function BetPanel({
         </Button>
       ) : (
         <div className="mt-6 flex w-full flex-col items-center gap-2">
-          <p className="text-center text-xs text-suit-red">Out of chips for a full bet.</p>
+          {/* text-suit-red (hsl(355 68% 55%)) is 4.40:1 on the felt background — fails
+              WCAG AA 4.5:1 at this size/weight. Lightened locally since the shared token
+              lives in index.css, out of this component's ownership. */}
+          <p className="text-center text-xs text-[hsl(355_68%_58%)]">
+            Out of chips for a full bet.
+          </p>
           <Button className="w-full" size="lg" variant="secondary" onClick={onReset}>
             Rebuy for 1,000
           </Button>

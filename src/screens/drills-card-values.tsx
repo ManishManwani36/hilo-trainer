@@ -89,7 +89,7 @@ export function DrillCardValues() {
         <PlayingCard card={card} size="lg" />
       </div>
 
-      <div className="mt-5 h-5 text-sm">
+      <div className="mt-5 h-5 text-sm" role="status" aria-live="polite">
         {feedback ? (
           feedback.correct ? (
             <span className="stat-num font-semibold text-gold">Correct</span>
@@ -117,7 +117,7 @@ export function DrillCardValues() {
                 'stat-num flex h-16 items-center justify-center rounded-2xl text-2xl font-semibold ring-1 transition active:translate-y-px',
                 'bg-secondary text-foreground ring-border',
                 isCorrectBtn && 'bg-gold text-gold-foreground ring-gold',
-                isWrongPick && 'bg-suit-red/90 text-white ring-suit-red',
+                isWrongPick && 'bg-suit-red/90 text-foreground ring-suit-red',
               )}
             >
               {label}

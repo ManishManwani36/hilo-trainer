@@ -12,10 +12,18 @@ function App() {
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-4 sm:border-x sm:border-border/50">
       <main className="flex-1 pb-24">
-        {tab === 'play' && <PlayScreen />}
-        {tab === 'drills' && <DrillsScreen />}
-        {tab === 'learn' && <LearnScreen />}
-        {tab === 'stats' && <StatsScreen />}
+        <div className={tab === 'play' ? undefined : 'hidden'}>
+          <PlayScreen />
+        </div>
+        <div className={tab === 'drills' ? undefined : 'hidden'}>
+          <DrillsScreen />
+        </div>
+        <div className={tab === 'learn' ? undefined : 'hidden'}>
+          <LearnScreen />
+        </div>
+        <div className={tab === 'stats' ? undefined : 'hidden'}>
+          <StatsScreen />
+        </div>
       </main>
 
       <TabBar active={tab} onChange={setTab} />

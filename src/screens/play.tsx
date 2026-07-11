@@ -1,4 +1,4 @@
-import { useReducer, useRef, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { Action, GameState } from '@/lib/blackjack'
 import { act, availableActions, deal, newGame, nextRound, visibleCards } from '@/lib/blackjack'
@@ -21,8 +21,16 @@ const ACTION_LABEL: Record<Action, string> = {
 
 type GameEvent = { type: 'set'; state: GameState } | { type: 'reset' }
 
+// PlayScreen unmounts whenever another tab is selected (App.tsx conditionally renders
+// tabs). Without this, remounting would re-run the lazy useReducer initializer and wipe
+// bankroll/shoe/count/in-progress hand. Mirroring state into a module-level variable
+// lets a later mount pick the in-progress game back up instead of starting fresh.
+let savedGame: GameState | null = null
+
 function reducer(_state: GameState, event: GameEvent): GameState {
-  return event.type === 'reset' ? newGame() : event.state
+  const next = event.type === 'reset' ? newGame() : event.state
+  savedGame = next
+  return next
 }
 
 function countInfo(state: GameState): PeekInfo {
@@ -32,13 +40,19 @@ function countInfo(state: GameState): PeekInfo {
 }
 
 export function PlayScreen() {
-  const [game, dispatch] = useReducer(reducer, undefined, () => newGame())
+  const [game, dispatch] = useReducer(reducer, undefined, () => savedGame ?? newGame())
   const [betUnits, setBetUnits] = useState(1)
   const [coachOn, setCoachOn] = useState(true)
   const [hintOn, setHintOn] = useState(true)
   const [peek, setPeek] = useState<PeekInfo | null>(null)
   const [countCheck, setCountCheck] = useState<{ correctRC: number } | null>(null)
   const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (peekTimer.current) clearTimeout(peekTimer.current)
+    }
+  }, [])
 
   const maxUnits = Math.max(1, Math.min(8, Math.floor(game.bankroll / game.unit)))
   const effBet = Math.min(betUnits, maxUnits)
@@ -105,11 +119,26 @@ export function PlayScreen() {
 
   const suggested = suggestedBetUnits(countInfo(game).tc)
 
+  // Double/split each stake the active hand's bet again; availableActions() offers them
+  // on hand shape alone with no bankroll check. bankroll isn't decremented until
+  // settle(), so the real affordability test is "would every hand's bet, after this
+  // action, still fit inside the untouched bankroll" — not just the active hand's own
+  // bet, since a sibling split hand's bet is already committed too.
+  const activeHand = game.hands[game.activeHand]
+  const totalCommitted = game.hands.reduce((sum, h) => sum + h.bet, 0)
+  const playerActions = activeHand
+    ? availableActions(game).filter((a) =>
+        a === 'double' || a === 'split'
+          ? game.bankroll >= totalCommitted + activeHand.bet
+          : true,
+      )
+    : availableActions(game)
+
   return (
     <div className="flex min-h-[calc(100dvh_-_9rem)] flex-col">
       <PlayHeader
         bankroll={game.bankroll}
-        round={game.roundsPlayed + (game.phase === 'betting' ? 1 : 0)}
+        round={game.roundsPlayed + (game.phase === 'settled' ? 0 : 1)}
         coachOn={coachOn}
         hintOn={hintOn}
         onToggleCoach={setCoachOn}
@@ -139,9 +168,7 @@ export function PlayScreen() {
             suggestedUnits={suggested}
           />
         )}
-        {game.phase === 'player' && (
-          <PlayerActions actions={availableActions(game)} onAct={handleAct} />
-        )}
+        {game.phase === 'player' && <PlayerActions actions={playerActions} onAct={handleAct} />}
         {game.phase === 'settled' && <SettlePanel state={game} onNext={handleNext} />}
       </div>
 

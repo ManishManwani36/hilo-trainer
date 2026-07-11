@@ -22,7 +22,10 @@ interface CardHandProps {
 /** A fanned row of overlapping cards. Deal animation staggers left→right. */
 export function CardHand({ slots, size = 'md', className }: CardHandProps) {
   return (
-    <div className={cn('flex items-end', className)}>
+    <div
+      className={cn('flex items-end overflow-x-auto overflow-y-hidden', className)}
+      style={{ WebkitOverflowScrolling: 'touch' }}
+    >
       {slots.map((slot, i) => (
         <PlayingCard
           key={`${i}-${slot.card.rank}-${slot.card.suit}`}

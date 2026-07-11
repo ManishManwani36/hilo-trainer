@@ -28,8 +28,9 @@ export function DrillsScreen() {
             key={d.key}
             type="button"
             onClick={() => setActive(d.key)}
+            aria-current={active === d.key ? 'true' : undefined}
             className={cn(
-              'rounded-xl px-2 py-2 text-[0.8rem] font-medium transition',
+              'min-h-11 rounded-xl px-2 py-2 text-[0.8rem] font-medium transition',
               active === d.key
                 ? 'bg-gold text-gold-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground',

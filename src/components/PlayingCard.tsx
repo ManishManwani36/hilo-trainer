@@ -15,8 +15,7 @@ function isRedSuit(suit: Suit): boolean {
   return suit === 'hearts' || suit === 'diamonds'
 }
 
-const SIZE_W: Record<'xs' | 'sm' | 'md' | 'lg', string> = {
-  xs: '2.1rem',
+const SIZE_W: Record<'sm' | 'md' | 'lg', string> = {
   sm: '2.9rem',
   md: '3.75rem',
   lg: '6.5rem',
@@ -25,7 +24,7 @@ const SIZE_W: Record<'xs' | 'sm' | 'md' | 'lg', string> = {
 interface PlayingCardProps {
   card?: Card
   faceDown?: boolean
-  size?: 'xs' | 'sm' | 'md' | 'lg'
+  size?: 'sm' | 'md' | 'lg'
   dealDelayMs?: number
   className?: string
 }

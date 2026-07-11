@@ -68,13 +68,20 @@ export function DrillTrueCount() {
       </div>
 
       <div className="mt-7 w-full max-w-[15rem]">
-        <label className="mb-1.5 block text-center text-xs tracking-wide text-muted-foreground uppercase">
+        <label
+          htmlFor="true-count-input"
+          className="mb-1.5 block text-center text-xs tracking-wide text-muted-foreground uppercase"
+        >
           True count
         </label>
         <Input
+          id="true-count-input"
           ref={inputRef}
           value={input}
-          onChange={(e) => setInput(e.target.value.replace(/[^-\d]/g, ''))}
+          onChange={(e) => {
+            const v = e.target.value
+            if (/^-?\d*$/.test(v)) setInput(v)
+          }}
           onKeyDown={(e) => {
             if (e.key !== 'Enter') return
             if (feedback) next()
@@ -83,12 +90,15 @@ export function DrillTrueCount() {
           inputMode="numeric"
           autoComplete="off"
           placeholder="0"
-          disabled={!!feedback}
-          className="stat-num h-14 text-center text-3xl font-semibold"
+          readOnly={!!feedback}
+          className={cn(
+            'stat-num h-14 text-center text-3xl font-semibold',
+            feedback && 'cursor-default opacity-50',
+          )}
         />
       </div>
 
-      <div className="mt-4 h-6 text-sm">
+      <div className="mt-4 h-6 text-sm" role="status" aria-live="polite">
         {feedback &&
           (feedback.correct ? (
             <span className="stat-num font-semibold text-gold">Correct — TC {fmt(expected)}</span>

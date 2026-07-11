@@ -41,6 +41,8 @@ export interface GameState {
   roundsPlayed: number
   needsShuffle: boolean
   results: RoundResult[] | null
+  seen: Card[]                 // every card seen since the last shuffle, folded in from settled rounds — RC carries across rounds (SPEC §1)
+  rng: () => number            // injected randomness, reused for the mid-shoe reshuffle (SPEC §4 "injectable everywhere")
 }
 
 const PENETRATION = 0.75
@@ -117,6 +119,8 @@ export function newGame(opts?: { decks?: number; bankroll?: number; unit?: numbe
     roundsPlayed: 0,
     needsShuffle: false,
     results: null,
+    seen: [],
+    rng,
   }
 }
 
@@ -168,12 +172,18 @@ function settle(state: GameState, dealerShouldPlay: boolean): GameState {
   const totalCards = shoe.length + dealt
   const needsShuffle = state.needsShuffle || dealt >= totalCards * PENETRATION
 
+  // The dealer exposes the hole only when it must: dealer blackjack, dealer play, or
+  // every player hand busting (casinos still flip — keeps RC honest). A player natural
+  // the dealer doesn't contest is paid and the hole is mucked face-down, never seen.
+  const allHandsBust = state.hands.length > 0 && state.hands.every((h) => isBust(h.cards))
+  const holeRevealed = dealerNatural || dealerShouldPlay || allHandsBust
+
   return {
     ...state,
     dealer,
     shoe,
     dealt,
-    holeRevealed: true,
+    holeRevealed,
     phase: 'settled',
     results,
     bankroll: state.bankroll + bankrollDelta,
@@ -304,6 +314,9 @@ export function nextRound(state: GameState): GameState {
     hands: [],
     activeHand: 0,
     results: null,
+    // Fold the just-settled round's seen cards into the cumulative count before the
+    // table is cleared — this is what makes the running count carry across rounds.
+    seen: [...state.seen, ...roundSeen(state)],
   }
 
   if (!state.needsShuffle) return reset
@@ -311,15 +324,26 @@ export function nextRound(state: GameState): GameState {
   const decks = (state.shoe.length + state.dealt) / 52
   return {
     ...reset,
-    shoe: shuffle(buildShoe(decks)),
+    shoe: shuffle(buildShoe(decks), state.rng),
     dealt: 0,
     needsShuffle: false,
+    seen: [], // fresh shoe → running count resets to 0
   }
 }
 
-/** Every card the player has SEEN so far — the single source for the running count. */
-export function visibleCards(state: GameState): Card[] {
+/** Cards from the round on the table the player can see (hole gated by `holeRevealed`). */
+function roundSeen(state: GameState): Card[] {
   const playerCards = state.hands.flatMap((h) => h.cards)
   const dealerCards = state.holeRevealed ? state.dealer : state.dealer.slice(0, 1)
   return [...playerCards, ...dealerCards]
+}
+
+/**
+ * Every card the player has SEEN since the last shuffle — the single source for the
+ * running count. `state.seen` holds cards folded in from prior settled rounds; the
+ * in-progress round is read live off hands/dealer. The count carries across rounds
+ * (SPEC §1) and resets only on the mid-shoe reshuffle.
+ */
+export function visibleCards(state: GameState): Card[] {
+  return [...state.seen, ...roundSeen(state)]
 }
