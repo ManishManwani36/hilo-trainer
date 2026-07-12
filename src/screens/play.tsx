@@ -168,7 +168,17 @@ export function PlayScreen({ campaign }: PlayScreenProps = {}) {
       s.play.countChecks += 1
       if (correct) s.play.countChecksCorrect += 1
     })
-    emit({ type: 'countCheck', correct })
+    // The game hasn't advanced since the dialog opened (advanceRound runs on close),
+    // so this recomputes the same RC the check was graded against. Shoe depth + TC
+    // price the check's difficulty for the reward engine (SPEC B2).
+    const correctRC = runningCount(visibleCards(game))
+    emit({
+      type: 'countCheck',
+      correct,
+      decks,
+      decksRemaining: game.shoe.length / 52,
+      trueCount: trueCount(correctRC, game.shoe.length),
+    })
   }
 
   function handleRebuy() {

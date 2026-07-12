@@ -4,13 +4,16 @@
 // directly — this is additive, not a stats refactor.
 
 import type { Outcome } from './blackjack.ts'
+import type { DeckCount } from './settings.ts'
 
 export type TrainingEvent =
   | { type: 'cardValueAnswer'; correct: boolean; ms: number }
   | { type: 'countdownFinish'; correct: boolean; seconds: number; speed: 'tap' | 'slow' | 'medium' | 'fast' }
   | { type: 'trueCountAnswer'; correct: boolean }
   | { type: 'handSettled'; outcomes: Outcome[]; decks: number }
-  | { type: 'countCheck'; correct: boolean }
+  // Shoe depth + TC at check time let the reward engine price difficulty
+  // (SPEC Addendum B2). Optional so older emitters/tests stay valid.
+  | { type: 'countCheck'; correct: boolean; decks?: DeckCount; decksRemaining?: number; trueCount?: number }
   | { type: 'strategyDecision'; followedBook: boolean }
   | { type: 'peek' }
   | { type: 'shoeShuffled' }

@@ -116,11 +116,24 @@ const KEY = 'truecount:campaign:v1'
 
 export interface CampaignProgress {
   completed: string[]
+  stars?: Record<string, number> // best stars per level id (1–3); absent pre-stars
+}
+
+/** Keep only well-formed star entries (1 | 2 | 3); anything else is dropped. */
+function sanitizeStars(raw: unknown): Record<string, number> | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
+  const clean: Record<string, number> = {}
+  for (const [id, v] of Object.entries(raw)) {
+    if (v === 1 || v === 2 || v === 3) clean[id] = v
+  }
+  return Object.keys(clean).length > 0 ? clean : null
 }
 
 /**
  * Read campaign progress. Missing / corrupt / unavailable storage → empty
- * progress, never throws. Non-string entries in `completed` are dropped.
+ * progress, never throws. Non-string entries in `completed` are dropped, and
+ * a legacy `{completed:[…]}` blob without `stars` loads fine (grandfathered
+ * levels simply have no star record).
  */
 export function loadCampaign(): CampaignProgress {
   if (typeof localStorage === 'undefined') return { completed: [] }
@@ -131,7 +144,8 @@ export function loadCampaign(): CampaignProgress {
     const completed = Array.isArray(parsed.completed)
       ? parsed.completed.filter((id): id is string => typeof id === 'string')
       : []
-    return { completed }
+    const stars = sanitizeStars(parsed.stars)
+    return stars ? { completed, stars } : { completed }
   } catch {
     return { completed: [] }
   }
@@ -153,6 +167,30 @@ export function completeLevel(id: string): void {
   }
 }
 
+/**
+ * Record a star rating for a level — max-merge (stars only ever improve) and
+ * persist. Out-of-range values are ignored; equal-or-worse ratings are a
+ * no-op (no redundant write). Silent on quota/unavailable storage.
+ */
+export function recordStars(id: string, stars: number): void {
+  if (stars !== 1 && stars !== 2 && stars !== 3) return
+  const progress = loadCampaign()
+  if ((progress.stars?.[id] ?? 0) >= stars) return
+  progress.stars = { ...progress.stars, [id]: stars }
+  if (typeof localStorage === 'undefined') return
+  try {
+    localStorage.setItem(KEY, JSON.stringify(progress))
+  } catch {
+    // storage full / disabled — the star just isn't persisted this session.
+  }
+}
+
+/** Best stars earned for a level. Unknown / grandfathered (pre-star) ids → 0. */
+export function bestStars(id: string): 0 | 1 | 2 | 3 {
+  const s = loadCampaign().stars?.[id]
+  return s === 1 || s === 2 || s === 3 ? s : 0
+}
+
 // ---- Evaluators -----------------------------------------------------------
 
 export type EvaluatorState = 'active' | 'passed' | 'failed'
@@ -162,18 +200,38 @@ export interface EvaluatorStatus {
   progress: string // short human string, e.g. "12/20 · 95%"
 }
 
+/** Star rating + human stat rows for the results card (SPEC B7). */
+export interface LevelResult {
+  stars: 1 | 2 | 3
+  lines: string[] // e.g. "Accuracy 19/20 · 95%"
+}
+
 export interface Evaluator {
   onEvent(e: TrainingEvent): void
   status(): EvaluatorStatus
+  /** Non-null only once state === 'passed'; 1★ is always the pass bar itself. */
+  result(): LevelResult | null
   reset(): void
+}
+
+/** One star bar for card-values levels — both thresholds inclusive. */
+interface AccuracyBar {
+  acc: number // accuracy fraction floor
+  avgMs: number | null // average-response cap; null = untimed
 }
 
 /**
  * Card-values levels. `target` answers must be reached; then pass iff accuracy
  * ≥ 90% (and, when `maxAvgMs` is set, average response time ≤ that). Reaching
- * `target` below the floor is an *attempt-fail* — retry via reset().
+ * `target` below the floor is an *attempt-fail* — retry via reset(). Stars
+ * (SPEC B7): a passed run is graded against `starBars` — 3★ / 2★ need BOTH
+ * the accuracy and (when set) the speed bar; anything less is the 1★ pass.
  */
-function cardValuesEvaluator(target: number, maxAvgMs: number | null): Evaluator {
+function cardValuesEvaluator(
+  target: number,
+  maxAvgMs: number | null,
+  starBars: { two: AccuracyBar; three: AccuracyBar },
+): Evaluator {
   let answers = 0
   let correct = 0
   let totalMs = 0
@@ -200,6 +258,16 @@ function cardValuesEvaluator(target: number, maxAvgMs: number | null): Evaluator
       }
       return { state, progress }
     },
+    result() {
+      if (state !== 'passed') return null
+      const accuracy = correct / answers
+      const avg = totalMs / answers
+      const meets = (bar: AccuracyBar) => accuracy >= bar.acc && (bar.avgMs === null || avg <= bar.avgMs)
+      const stars = meets(starBars.three) ? 3 : meets(starBars.two) ? 2 : 1
+      const lines = [`Accuracy ${correct}/${answers} · ${Math.round(accuracy * 100)}%`]
+      if (maxAvgMs !== null) lines.push(`Avg speed ${(avg / 1000).toFixed(1)}s`)
+      return { stars, lines }
+    },
     reset() {
       answers = 0
       correct = 0
@@ -212,9 +280,13 @@ function cardValuesEvaluator(target: number, maxAvgMs: number | null): Evaluator
 /**
  * Countdown levels. A single `countdownFinish` decides the attempt: a miscount
  * fails, and (when `maxSeconds` is set) finishing over the limit fails. Both are
- * attempt-fails.
+ * attempt-fails. Stars (SPEC B7): a passed finish is graded on time alone —
+ * `starBars` seconds caps, inclusive (finishing exactly on the cap earns it).
  */
-function countdownEvaluator(maxSeconds: number | null): Evaluator {
+function countdownEvaluator(
+  maxSeconds: number | null,
+  starBars: { two: number; three: number },
+): Evaluator {
   let state: EvaluatorState = 'active'
   let seconds: number | null = null
   let miscount = false
@@ -240,6 +312,11 @@ function countdownEvaluator(maxSeconds: number | null): Evaluator {
       else progress = miscount ? '✗ miscount' : `✗ ${Math.round(seconds ?? 0)}s`
       return { state, progress }
     },
+    result() {
+      if (state !== 'passed' || seconds === null) return null
+      const stars = seconds <= starBars.three ? 3 : seconds <= starBars.two ? 2 : 1
+      return { stars, lines: [`Time ${Math.round(seconds)}s`] }
+    },
     reset() {
       state = 'active'
       seconds = null
@@ -251,9 +328,12 @@ function countdownEvaluator(maxSeconds: number | null): Evaluator {
 /**
  * True-count streak (tc-10). `target` correct in a row passes; a wrong answer
  * is a *streak-reset*, not a level fail — the evaluator never reaches 'failed'.
+ * Stars (SPEC B7): graded on total misses across the attempt — 0 misses 3★,
+ * ≤ 2 misses 2★, more 1★.
  */
 function tcStreakEvaluator(target: number): Evaluator {
   let streak = 0
+  let misses = 0
   let state: EvaluatorState = 'active'
 
   return {
@@ -265,13 +345,20 @@ function tcStreakEvaluator(target: number): Evaluator {
         if (streak >= target) state = 'passed'
       } else {
         streak = 0 // streak-reset — the level stays active
+        misses++
       }
     },
     status() {
       return { state, progress: `${streak}/${target} streak` }
     },
+    result() {
+      if (state !== 'passed') return null
+      const stars = misses === 0 ? 3 : misses <= 2 ? 2 : 1
+      return { stars, lines: [`Streak ${target} in a row`, `Misses ${misses}`] }
+    },
     reset() {
       streak = 0
+      misses = 0
       state = 'active'
     },
   }
@@ -282,9 +369,17 @@ function tcStreakEvaluator(target: number): Evaluator {
  * `requiredChecks` *correct* count checks to pass. A peek is an attempt-fail.
  * Incorrect checks simply don't advance — these levels need N correct, not a
  * clean sheet (contrast the boss, which requires every check correct).
+ * Stars (SPEC B7): graded on book accuracy over the run's strategy decisions
+ * (`bookBars` fractions, inclusive). A run with zero decisions is vacuously
+ * perfect — mirrors the boss's book floor.
  */
-function playChecksEvaluator(requiredChecks: number): Evaluator {
+function playChecksEvaluator(
+  requiredChecks: number,
+  bookBars: { two: number; three: number },
+): Evaluator {
   let correctChecks = 0
+  let bookFollowed = 0
+  let bookTotal = 0
   let peeked = false
   let state: EvaluatorState = 'active'
 
@@ -297,6 +392,9 @@ function playChecksEvaluator(requiredChecks: number): Evaluator {
       } else if (e.type === 'countCheck' && e.correct) {
         correctChecks++
         if (correctChecks >= requiredChecks) state = 'passed'
+      } else if (e.type === 'strategyDecision') {
+        bookTotal++
+        if (e.followedBook) bookFollowed++
       }
     },
     status() {
@@ -304,8 +402,20 @@ function playChecksEvaluator(requiredChecks: number): Evaluator {
         state === 'failed' && peeked ? '✗ peeked' : `${correctChecks}/${requiredChecks} checks`
       return { state, progress }
     },
+    result() {
+      if (state !== 'passed') return null
+      const book = bookTotal === 0 ? 1 : bookFollowed / bookTotal
+      const stars = book >= bookBars.three ? 3 : book >= bookBars.two ? 2 : 1
+      const bookLabel = bookTotal === 0 ? '—' : `${Math.round(book * 100)}%`
+      return {
+        stars,
+        lines: [`Count checks ${correctChecks}/${requiredChecks}`, `Book ${bookLabel}`],
+      }
+    },
     reset() {
       correctChecks = 0
+      bookFollowed = 0
+      bookTotal = 0
       peeked = false
       state = 'active'
     },
@@ -315,10 +425,16 @@ function playChecksEvaluator(requiredChecks: number): Evaluator {
 /**
  * play-strategy: 10 hands, 100% by the book. A single off-book decision is an
  * immediate attempt-fail; passing requires reaching 10 settled hands clean.
+ * Stars (SPEC B7): peeks and count checks never affect passing here — they
+ * only grade the run. No peeks → 2★; no peeks AND every count check correct
+ * (vacuously true when none happened) → 3★.
  */
 function playStrategyEvaluator(): Evaluator {
   let hands = 0
   let offBook = false
+  let peeks = 0
+  let checksCorrect = 0
+  let checksTotal = 0
   let state: EvaluatorState = 'active'
 
   return {
@@ -332,15 +448,37 @@ function playStrategyEvaluator(): Evaluator {
       } else if (e.type === 'handSettled') {
         hands++
         if (hands >= 10) state = 'passed'
+      } else if (e.type === 'peek') {
+        peeks++ // star grading only — a peek does not fail this level
+      } else if (e.type === 'countCheck') {
+        checksTotal++
+        if (e.correct) checksCorrect++
       }
     },
     status() {
       const progress = state === 'failed' && offBook ? '✗ off-book' : `${hands}/10 hands`
       return { state, progress }
     },
+    result() {
+      if (state !== 'passed') return null
+      const noPeeks = peeks === 0
+      const allChecks = checksCorrect === checksTotal // vacuously true at 0 checks
+      const stars = noPeeks && allChecks ? 3 : noPeeks ? 2 : 1
+      return {
+        stars,
+        lines: [
+          `Hands ${hands}/10`,
+          `Peeks ${peeks}`,
+          checksTotal === 0 ? 'Count checks —' : `Count checks ${checksCorrect}/${checksTotal}`,
+        ],
+      }
+    },
     reset() {
       hands = 0
       offBook = false
+      peeks = 0
+      checksCorrect = 0
+      checksTotal = 0
       state = 'active'
     },
   }
@@ -350,6 +488,8 @@ function playStrategyEvaluator(): Evaluator {
  * boss: 20 hands, ≥ 95% book decisions, every count check correct, no peeks.
  * Peeks and wrong count checks are immediate attempt-fails. The book-accuracy
  * floor is an *accuracy floor after N* — evaluated once 20 hands settle.
+ * Stars (SPEC B7): graded on absolute book errors — 0 errors 3★, 1 error 2★,
+ * more (still ≥ 95% overall) 1★.
  */
 function bossEvaluator(): Evaluator {
   let hands = 0
@@ -398,6 +538,15 @@ function bossEvaluator(): Evaluator {
       }
       return { state, progress }
     },
+    result() {
+      if (state !== 'passed') return null
+      const errors = bookTotal - bookFollowed
+      const stars = errors === 0 ? 3 : errors === 1 ? 2 : 1
+      return {
+        stars,
+        lines: [`Hands ${hands}/20`, `Book ${bookFollowed}/${bookTotal} · ${bookPct()}%`],
+      }
+    },
     reset() {
       hands = 0
       bookFollowed = 0
@@ -416,6 +565,9 @@ function inertEvaluator(): Evaluator {
     status() {
       return { state: 'active', progress: '' }
     },
+    result() {
+      return null
+    },
     reset() {},
   }
 }
@@ -423,23 +575,29 @@ function inertEvaluator(): Evaluator {
 export function createEvaluator(level: Level): Evaluator {
   switch (level.id) {
     case 'values-20':
-      return cardValuesEvaluator(20, null)
+      return cardValuesEvaluator(20, null, {
+        two: { acc: 0.95, avgMs: null },
+        three: { acc: 1, avgMs: null },
+      })
     case 'values-speed':
-      return cardValuesEvaluator(30, 1500)
+      return cardValuesEvaluator(30, 1500, {
+        two: { acc: 0.95, avgMs: 1200 },
+        three: { acc: 1, avgMs: 1000 },
+      })
     case 'countdown-tap':
-      return countdownEvaluator(null)
+      return countdownEvaluator(null, { two: 120, three: 90 })
     case 'countdown-90':
-      return countdownEvaluator(90)
+      return countdownEvaluator(90, { two: 75, three: 60 })
     case 'tc-10':
       return tcStreakEvaluator(10)
     case 'play-1-deck':
-      return playChecksEvaluator(3)
+      return playChecksEvaluator(3, { two: 0.9, three: 1 })
     case 'play-strategy':
       return playStrategyEvaluator()
     case 'countdown-60':
-      return countdownEvaluator(60)
+      return countdownEvaluator(60, { two: 50, three: 40 })
     case 'play-6-deck':
-      return playChecksEvaluator(5)
+      return playChecksEvaluator(5, { two: 0.95, three: 1 })
     case 'boss':
       return bossEvaluator()
     default:
